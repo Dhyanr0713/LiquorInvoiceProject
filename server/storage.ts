@@ -305,23 +305,25 @@ export class DatabaseStorage implements IStorage {
         totalMargin: Math.round(totalMargin * 100) / 100
     };
   }
-     // Logic: Days of supply = bottles_on_hand / avg_daily_sales
-     // Avg daily sales = sales in last 30 days / 30
-     
-     const thirtyDaysAgo = new Date();
-     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-     
-     // 1. Avg Daily Sales
-     const recentSales = await db.select({
-         productId: salesHistory.productId,
-         totalSold: sum(salesHistory.bottlesSold).mapWith(Number)
-     })
-     .from(salesHistory)
-     .where(and(
-         eq(salesHistory.storeId, storeId),
-         sql`${salesHistory.date} >= ${thirtyDaysAgo.toISOString().split('T')[0]}`
-     ))
-     .groupBy(salesHistory.productId);
+
+  async getReorderRisks(storeId: number): Promise<ReorderAlert[]> {
+    // Logic: Days of supply = bottles_on_hand / avg_daily_sales
+    // Avg daily sales = sales in last 30 days / 30
+    
+    const thirtyDaysAgo = new Date();
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+    
+    // 1. Avg Daily Sales
+    const recentSales = await db.select({
+        productId: salesHistory.productId,
+        totalSold: sum(salesHistory.bottlesSold).mapWith(Number)
+    })
+    .from(salesHistory)
+    .where(and(
+        eq(salesHistory.storeId, storeId),
+        sql`${salesHistory.date} >= ${thirtyDaysAgo.toISOString().split('T')[0]}`
+    ))
+    .groupBy(salesHistory.productId);
 
     // 2. Inventory (Recalculate or use snapshot)
     // Reuse the logic from getDeadStock or abstract it into `getInventoryStatus`
@@ -394,22 +396,6 @@ export class DatabaseStorage implements IStorage {
     }
 
     return alerts.sort((a, b) => a.daysSupply - b.daysSupply);
-  }
-
-  async getDashboardStats(storeId: number): Promise<{ deadStockValue: number; reorderCount: number; recentInvoices: number }> {
-    const deadStock = await this.getDeadStock(storeId);
-    const deadStockValue = deadStock.reduce((acc, curr) => acc + curr.value, 0);
-    
-    const reorders = await this.getReorderRisks(storeId);
-    const reorderCount = reorders.filter(r => r.status === "Stockout risk").length;
-    
-    const [invoiceCount] = await db.select({ count: sql<number>`count(*)` }).from(invoices).where(eq(invoices.storeId, storeId));
-    
-    return {
-        deadStockValue: Math.round(deadStockValue * 100) / 100,
-        reorderCount,
-        recentInvoices: Number(invoiceCount?.count || 0)
-    };
   }
 }
 

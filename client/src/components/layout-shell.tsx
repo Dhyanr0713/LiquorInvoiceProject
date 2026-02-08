@@ -10,7 +10,8 @@ import {
   LogOut, 
   Store,
   Menu,
-  X
+  X,
+  TrendingUp
 } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
@@ -25,6 +26,7 @@ export default function LayoutShell({ children }: { children: React.ReactNode })
   const navItems = [
     { href: "/", label: "Dashboard", icon: LayoutDashboard },
     { href: "/invoices", label: "Invoices", icon: Receipt },
+    { href: "/pricing", label: "Pricing Intelligence", icon: TrendingUp },
     { href: "/inventory", label: "Inventory", icon: Package },
     { href: "/dead-stock", label: "Dead Stock", icon: AlertTriangle },
     { href: "/chat", label: "Assistant", icon: MessageSquare },
