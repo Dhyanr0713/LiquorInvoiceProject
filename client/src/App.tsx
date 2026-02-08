@@ -11,6 +11,7 @@ import LayoutShell from "@/components/layout-shell";
 import LandingPage from "@/pages/landing-page";
 import StoresPage from "@/pages/stores-page";
 import DashboardPage from "@/pages/dashboard-page";
+import PricingPage from "@/pages/pricing";
 import InvoicesPage, { NewInvoicePage } from "@/pages/invoices-page";
 import DeadStockPage from "@/pages/dead-stock-page";
 import ChatPage from "@/pages/chat-page";
@@ -55,6 +56,7 @@ function Router() {
       <Route path="/invoices" component={() => <ProtectedRoute component={InvoicesPage} />} />
       <Route path="/invoices/new" component={() => <ProtectedRoute component={NewInvoicePage} />} />
       <Route path="/invoices/:id" component={() => <ProtectedRoute component={InvoicesPage} />} /> {/* Detail view reuses list for now or separate */}
+      <Route path="/pricing" component={() => <ProtectedRoute component={PricingPage} />} />
       <Route path="/inventory" component={() => <ProtectedRoute component={DashboardPage} />} /> {/* Placeholder reuse */}
       <Route path="/dead-stock" component={() => <ProtectedRoute component={DeadStockPage} />} />
       <Route path="/chat" component={() => <ProtectedRoute component={ChatPage} />} />
