@@ -30,6 +30,8 @@ export const distributors = pgTable("distributors", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
   storeId: integer("store_id").notNull().references(() => stores.id),
+  reliabilityScore: numeric("reliability_score").default("100"), // 0-100 based on shorts/lateness
+  contactInfo: text("contact_info"),
 });
 
 export const distributorsRelations = relations(distributors, ({ one, many }) => ({
@@ -48,6 +50,11 @@ export const products = pgTable("products", {
   canonicalName: text("canonical_name").notNull(),
   brand: text("brand").notNull(),
   sizeMl: integer("size_ml").notNull(),
+  currentPrice: numeric("current_price"), // Retail price
+  isAgeRestricted: boolean("is_age_restricted").default(true),
+  category: text("category"), // wine, spirits, beer, etc.
+  taxRate: numeric("tax_rate").default("0"),
+  depositAmount: numeric("deposit_amount").default("0"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -117,6 +124,8 @@ export const invoiceItems = pgTable("invoice_items", {
   totalBottles: integer("total_bottles").notNull(),
   costPerCase: numeric("cost_per_case").notNull(),
   costPerBottle: numeric("cost_per_bottle").notNull(),
+  isDiscrepancy: boolean("is_discrepancy").default(false),
+  discrepancyNote: text("discrepancy_note"),
 });
 
 export const invoiceItemsRelations = relations(invoiceItems, ({ one }) => ({
@@ -176,6 +185,17 @@ export type DeadStockReport = {
   value: number;
   daysSinceSale: number;
   lastDistributor: string;
+  suggestedMarkdown: number;
+};
+
+export type PricingIntelligence = {
+  productId: number;
+  productName: string;
+  currentPrice: number;
+  avgCost: number;
+  margin: number;
+  suggestedPrice: number;
+  reason: string;
 };
 
 export type ReorderAlert = {

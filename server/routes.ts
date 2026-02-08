@@ -211,6 +211,12 @@ export async function registerRoutes(
       res.json(report);
   });
 
+  app.get(api.dashboard.pricing.path, isAuthenticated, async (req: any, res) => {
+      const storeId = Number(req.query.storeId);
+      const intelligence = await storage.getPricingIntelligence(storeId);
+      res.json(intelligence);
+  });
+
   // === CHAT ASSISTANT ===
   app.post(api.chat.ask.path, isAuthenticated, async (req: any, res) => {
       const { storeId, message, history } = req.body;

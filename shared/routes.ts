@@ -182,6 +182,22 @@ export const api = {
         }>()),
       },
     },
+    pricing: {
+      method: 'GET' as const,
+      path: '/api/dashboard/pricing' as const,
+      input: z.object({ storeId: z.coerce.number() }),
+      responses: {
+        200: z.array(z.custom<{
+          productId: number;
+          productName: string;
+          currentPrice: number;
+          avgCost: number;
+          margin: number;
+          suggestedPrice: number;
+          reason: string;
+        }>()),
+      },
+    },
   },
   chat: {
     ask: {

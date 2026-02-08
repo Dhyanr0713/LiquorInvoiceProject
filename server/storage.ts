@@ -43,7 +43,8 @@ export interface IStorage {
   // Dashboard / Reporting
   getDeadStock(storeId: number, days: number): Promise<DeadStockReport[]>;
   getReorderRisks(storeId: number): Promise<ReorderAlert[]>;
-  getDashboardStats(storeId: number): Promise<{ deadStockValue: number; reorderCount: number; recentInvoices: number }>;
+  getPricingIntelligence(storeId: number): Promise<PricingIntelligence[]>;
+  getDashboardStats(storeId: number): Promise<{ deadStockValue: number; reorderCount: number; recentInvoices: number; totalMargin: number }>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -237,7 +238,8 @@ export class DatabaseStorage implements IStorage {
                 bottlesOnHand: currentOnHand,
                 value: currentOnHand * avgCost,
                 daysSinceSale,
-                lastDistributor: "Various" // Could be fetched from last invoice
+                lastDistributor: "Various",
+                suggestedMarkdown: daysSinceSale > 90 ? 25 : 10 // Suggested % markdown
             });
         }
     }
@@ -245,7 +247,64 @@ export class DatabaseStorage implements IStorage {
     return report.sort((a, b) => b.value - a.value);
   }
 
-  async getReorderRisks(storeId: number): Promise<ReorderAlert[]> {
+  async getPricingIntelligence(storeId: number): Promise<PricingIntelligence[]> {
+    const productsList = await this.getProducts(storeId);
+    const intelligence: PricingIntelligence[] = [];
+
+    for (const product of productsList) {
+        // Calculate avg cost
+        const [costResult] = await db.select({
+            avgCost: sql<number>`AVG(${invoiceItems.costPerBottle})`
+        })
+        .from(invoiceItems)
+        .where(eq(invoiceItems.productId, product.id));
+
+        const avgCost = Number(costResult?.avgCost || 0);
+        const currentPrice = Number(product.currentPrice || 0);
+        const margin = currentPrice > 0 ? ((currentPrice - avgCost) / currentPrice) * 100 : 0;
+
+        // Simple intelligence logic
+        let suggestedPrice = currentPrice;
+        let reason = "Maintaining current margin";
+
+        if (margin < 15) {
+            suggestedPrice = avgCost * 1.25;
+            reason = "Low margin detected. Suggesting 25% markup.";
+        }
+
+        intelligence.push({
+            productId: product.id,
+            productName: product.canonicalName,
+            currentPrice,
+            avgCost,
+            margin,
+            suggestedPrice,
+            reason
+        });
+    }
+
+    return intelligence;
+  }
+
+  async getDashboardStats(storeId: number): Promise<{ deadStockValue: number; reorderCount: number; recentInvoices: number; totalMargin: number }> {
+    const deadStock = await this.getDeadStock(storeId);
+    const deadStockValue = deadStock.reduce((acc, curr) => acc + curr.value, 0);
+    
+    const reorders = await this.getReorderRisks(storeId);
+    const reorderCount = reorders.filter(r => r.status === "Stockout risk").length;
+    
+    const [invoiceCount] = await db.select({ count: sql<number>`count(*)` }).from(invoices).where(eq(invoices.storeId, storeId));
+    
+    const pricing = await this.getPricingIntelligence(storeId);
+    const totalMargin = pricing.length > 0 ? pricing.reduce((acc, curr) => acc + curr.margin, 0) / pricing.length : 0;
+
+    return {
+        deadStockValue: Math.round(deadStockValue * 100) / 100,
+        reorderCount,
+        recentInvoices: Number(invoiceCount?.count || 0),
+        totalMargin: Math.round(totalMargin * 100) / 100
+    };
+  }
      // Logic: Days of supply = bottles_on_hand / avg_daily_sales
      // Avg daily sales = sales in last 30 days / 30
      
