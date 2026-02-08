@@ -1,0 +1,198 @@
+PRODUCT GOAL
+Turn distributor invoices + sales history into clear inventory insights that help owners:
+Reduce cash tied up in inventory
+Avoid over-ordering
+Catch dead stock early
+Ask questions instead of running reports
+This is not enterprise software.
+Keep it simple, fast, owner-friendly, and low mental effort.
+🚫 Do NOT replace POS systems
+🚫 Do NOT use real-time inventory
+🚫 Do NOT invent or infer missing data
+
+STEP 1: AUTH & USERS
+Email + password authentication
+One User can own multiple Stores
+After login, User must select an active Store
+All data is scoped to the active Store
+
+STEP 2: DATA TABLES (CREATE ALL)
+User
+id
+email
+password_hash
+Store
+id
+name
+owner_id (User)
+Distributor
+id
+name
+store_id (Store)
+Product (Canonical SKU)
+id
+canonical_name
+brand
+size_ml
+ProductAlias
+id
+raw_name
+distributor_id
+product_id (nullable)
+Invoice
+id
+store_id
+distributor_id
+invoice_date
+total_amount
+raw_ocr_text
+InvoiceItem
+id
+invoice_id
+product_id
+cases
+bottles_per_case
+total_bottles
+cost_per_case
+cost_per_bottle
+SalesHistory
+id
+store_id
+product_id
+date
+bottles_sold
+InventorySnapshot (DAILY, IMMUTABLE)
+id
+store_id
+product_id
+date
+bottles_on_hand
+inventory_value
+avg_cost_per_bottle
+⚠️ All inventory must be normalized to bottles only.
+
+STEP 3: INVOICE UPLOAD WORKFLOW
+User uploads PDF or photo
+Send file to OCR service (Textract / Vision)
+Save raw OCR text
+Send OCR text to AI for structuring
+AI OUTPUT CONTRACT (JSON ONLY — NO EXTRA TEXT)
+{
+  "raw_line": "",
+  "brand": "",
+  "product_name": "",
+  "size_ml": 750,
+  "cases": 1,
+  "bottles_per_case": 12,
+  "cost_per_case": 240,
+  "cost_per_bottle": 20
+}
+
+Match products using ProductAlias
+If no match:
+Create ProductAlias with product_id = null
+Flag item as Needs Review
+Create Invoice and InvoiceItems
+Update inventory totals
+🚫 AI must NEVER guess products
+🚫 AI must NEVER calculate inventory values
+
+STEP 4: INVENTORY LOGIC
+Bottles on hand =
+sum(total bottles received) − sum(bottles sold)
+Store daily InventorySnapshot
+Inventory value =
+bottles_on_hand × average cost_per_bottle
+All calculations must come from stored database values
+
+STEP 5: DEAD STOCK LOGIC
+Flag products if:
+No sales in last 30 / 60 / 90 days
+Bottles_on_hand > X × weekly sales velocity
+Expose:
+Product name
+Bottles on hand
+Dollar value tied up
+Days since last sale
+Last distributor ordered from
+
+STEP 6: REORDER LOGIC
+Calculate average daily sales (last 30–60 days)
+Days of supply = bottles_on_hand ÷ avg_daily_sales
+Return one status only:
+“Safe to reorder”
+“Hold off”
+“Stockout risk in ~X days”
+🚫 No forecasting
+🚫 No predictive models
+
+STEP 7: DISTRIBUTOR PRICE COMPARISON
+Store historical cost_per_bottle per distributor.
+Expose:
+Cheapest distributor
+% price difference
+Price increases over time
+
+STEP 8: AI CHAT ASSISTANT (STRICT MODE)
+AI ROLE
+AI is used ONLY for phrasing answers, never for math or data creation.
+FLOW
+User question
+→ intent detection
+→ allowed database query
+→ numeric result
+→ AI phrased response
+ALLOWED DATA FUNCTIONS ONLY
+get_dead_stock(days)
+get_reorder_risks()
+get_top_sellers(range)
+get_cash_tied_up()
+get_price_comparison(product_id)
+get_distributor_spend()
+If required data is missing, respond exactly:
+“I don’t have enough data to answer that yet.”
+🚫 No hallucinations
+🚫 No assumptions
+
+STEP 9: UI PAGES (MOBILE-FIRST)
+Home Dashboard (Cards)
+Best sellers
+Reorder soon
+Dead stock value ($)
+New invoices processed
+Dead Stock Page
+Ranked list by cash tied up
+Chat Page
+Plain-English Q&A using store data
+🚫 No charts required
+🚫 No dense tables
+
+STEP 10: CORE ACTIONS
+Upload invoice → OCR → parse → inventory update
+Upload sales CSV (manual, optional)
+Auto-calculate dead stock
+Generate reorder insights
+Answer chat questions from live database values
+
+STEP 11: CONSTRAINTS (NON-NEGOTIABLE)
+No real-time inventory
+No POS replacement
+No compliance logic
+No loyalty programs
+No forecasting models
+Local store data only
+
+SUCCESS CRITERIA
+Invoice upload completes in <30 seconds
+Inventory updates automatically
+Dead stock value visible same day
+Owners ask questions instead of running reports
+Zero training required
+
+BUILD REQUIREMENTS
+Mobile-first web app
+Standard backend + database
+External OCR integration
+AI only where explicitly allowed
+All calculations performed from stored database values
+
