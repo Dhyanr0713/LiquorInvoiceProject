@@ -1,18 +1,188 @@
-import { sql } from "drizzle-orm";
-import { pgTable, text, varchar } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, integer, boolean, timestamp, date, numeric, varchar } from "drizzle-orm/pg-core";
+import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+import { users } from "./models/auth";
 
-export const users = pgTable("users", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  username: text("username").notNull().unique(),
-  password: text("password").notNull(),
+export * from "./models/auth";
+export * from "./models/chat";
+
+// === STORES ===
+export const stores = pgTable("stores", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  ownerId: varchar("owner_id").notNull().references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow(),
 });
 
-export const insertUserSchema = createInsertSchema(users).pick({
-  username: true,
-  password: true,
+export const storesRelations = relations(stores, ({ one, many }) => ({
+  owner: one(users, {
+    fields: [stores.ownerId],
+    references: [users.id],
+  }),
+  distributors: many(distributors),
+  products: many(products),
+  invoices: many(invoices),
+}));
+
+// === DISTRIBUTORS ===
+export const distributors = pgTable("distributors", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  storeId: integer("store_id").notNull().references(() => stores.id),
 });
 
-export type InsertUser = z.infer<typeof insertUserSchema>;
-export type User = typeof users.$inferSelect;
+export const distributorsRelations = relations(distributors, ({ one, many }) => ({
+  store: one(stores, {
+    fields: [distributors.storeId],
+    references: [stores.id],
+  }),
+  invoices: many(invoices),
+  productAliases: many(productAliases),
+}));
+
+// === PRODUCTS (Canonical SKU scoped to store) ===
+export const products = pgTable("products", {
+  id: serial("id").primaryKey(),
+  storeId: integer("store_id").notNull().references(() => stores.id),
+  canonicalName: text("canonical_name").notNull(),
+  brand: text("brand").notNull(),
+  sizeMl: integer("size_ml").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const productsRelations = relations(products, ({ one, many }) => ({
+  store: one(stores, {
+    fields: [products.storeId],
+    references: [stores.id],
+  }),
+  aliases: many(productAliases),
+  inventorySnapshots: many(inventorySnapshots),
+  salesHistory: many(salesHistory),
+  invoiceItems: many(invoiceItems),
+}));
+
+// === PRODUCT ALIASES ===
+export const productAliases = pgTable("product_aliases", {
+  id: serial("id").primaryKey(),
+  rawName: text("raw_name").notNull(),
+  distributorId: integer("distributor_id").notNull().references(() => distributors.id),
+  productId: integer("product_id").references(() => products.id), // Nullable if needs review
+  isReviewed: boolean("is_reviewed").default(false),
+});
+
+export const productAliasesRelations = relations(productAliases, ({ one }) => ({
+  distributor: one(distributors, {
+    fields: [productAliases.distributorId],
+    references: [distributors.id],
+  }),
+  product: one(products, {
+    fields: [productAliases.productId],
+    references: [products.id],
+  }),
+}));
+
+// === INVOICES ===
+export const invoices = pgTable("invoices", {
+  id: serial("id").primaryKey(),
+  storeId: integer("store_id").notNull().references(() => stores.id),
+  distributorId: integer("distributor_id").notNull().references(() => distributors.id),
+  invoiceDate: date("invoice_date").notNull(),
+  totalAmount: numeric("total_amount").notNull(),
+  rawOcrText: text("raw_ocr_text"),
+  processingStatus: text("processing_status").default("pending"), // pending, processed, review_required
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const invoicesRelations = relations(invoices, ({ one, many }) => ({
+  store: one(stores, {
+    fields: [invoices.storeId],
+    references: [stores.id],
+  }),
+  distributor: one(distributors, {
+    fields: [invoices.distributorId],
+    references: [distributors.id],
+  }),
+  items: many(invoiceItems),
+}));
+
+// === INVOICE ITEMS ===
+export const invoiceItems = pgTable("invoice_items", {
+  id: serial("id").primaryKey(),
+  invoiceId: integer("invoice_id").notNull().references(() => invoices.id),
+  productId: integer("product_id").references(() => products.id), // Nullable if unmapped
+  rawLine: text("raw_line"), // For reference/review
+  cases: integer("cases").notNull(),
+  bottlesPerCase: integer("bottles_per_case").notNull(),
+  totalBottles: integer("total_bottles").notNull(),
+  costPerCase: numeric("cost_per_case").notNull(),
+  costPerBottle: numeric("cost_per_bottle").notNull(),
+});
+
+export const invoiceItemsRelations = relations(invoiceItems, ({ one }) => ({
+  invoice: one(invoices, {
+    fields: [invoiceItems.invoiceId],
+    references: [invoices.id],
+  }),
+  product: one(products, {
+    fields: [invoiceItems.productId],
+    references: [products.id],
+  }),
+}));
+
+// === SALES HISTORY ===
+export const salesHistory = pgTable("sales_history", {
+  id: serial("id").primaryKey(),
+  storeId: integer("store_id").notNull().references(() => stores.id),
+  productId: integer("product_id").notNull().references(() => products.id),
+  date: date("date").notNull(),
+  bottlesSold: integer("bottles_sold").notNull(),
+});
+
+// === INVENTORY SNAPSHOTS ===
+export const inventorySnapshots = pgTable("inventory_snapshots", {
+  id: serial("id").primaryKey(),
+  storeId: integer("store_id").notNull().references(() => stores.id),
+  productId: integer("product_id").notNull().references(() => products.id),
+  date: date("date").notNull(),
+  bottlesOnHand: integer("bottles_on_hand").notNull(),
+  inventoryValue: numeric("inventory_value").notNull(),
+  avgCostPerBottle: numeric("avg_cost_per_bottle").notNull(),
+});
+
+// === SCHEMAS ===
+export const insertStoreSchema = createInsertSchema(stores).omit({ id: true, createdAt: true });
+export const insertDistributorSchema = createInsertSchema(distributors).omit({ id: true });
+export const insertProductSchema = createInsertSchema(products).omit({ id: true, createdAt: true });
+export const insertInvoiceSchema = createInsertSchema(invoices).omit({ id: true, createdAt: true, processingStatus: true });
+export const insertSalesHistorySchema = createInsertSchema(salesHistory).omit({ id: true });
+
+// === TYPES ===
+export type Store = typeof stores.$inferSelect;
+export type InsertStore = z.infer<typeof insertStoreSchema>;
+export type Product = typeof products.$inferSelect;
+export type Invoice = typeof invoices.$inferSelect;
+export type InvoiceItem = typeof invoiceItems.$inferSelect;
+export type Distributor = typeof distributors.$inferSelect;
+export type InventorySnapshot = typeof inventorySnapshots.$inferSelect;
+export type SalesHistory = typeof salesHistory.$inferSelect;
+export type ProductAlias = typeof productAliases.$inferSelect;
+
+// Special Types
+export type DeadStockReport = {
+  productId: number;
+  productName: string;
+  bottlesOnHand: number;
+  value: number;
+  daysSinceSale: number;
+  lastDistributor: string;
+};
+
+export type ReorderAlert = {
+  productId: number;
+  productName: string;
+  bottlesOnHand: number;
+  avgDailySales: number;
+  daysSupply: number;
+  status: "Safe to reorder" | "Hold off" | "Stockout risk";
+};

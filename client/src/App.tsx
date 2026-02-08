@@ -1,16 +1,64 @@
-import { Switch, Route } from "wouter";
+import { Switch, Route, Redirect } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { useAuth } from "@/hooks/use-auth";
+import { useStoreContext } from "@/hooks/use-store-context";
+import { Loader2 } from "lucide-react";
+
+import LayoutShell from "@/components/layout-shell";
+import LandingPage from "@/pages/landing-page";
+import StoresPage from "@/pages/stores-page";
+import DashboardPage from "@/pages/dashboard-page";
+import InvoicesPage, { NewInvoicePage } from "@/pages/invoices-page";
+import DeadStockPage from "@/pages/dead-stock-page";
+import ChatPage from "@/pages/chat-page";
+import SalesPage from "@/pages/sales-page";
 import NotFound from "@/pages/not-found";
+
+// Protected Route Wrapper
+function ProtectedRoute({ component: Component }: { component: React.ComponentType }) {
+  const { user, isLoading } = useAuth();
+  const { activeStoreId } = useStoreContext();
+
+  if (isLoading) {
+    return <div className="h-screen flex items-center justify-center bg-background"><Loader2 className="w-10 h-10 animate-spin text-primary" /></div>;
+  }
+
+  if (!user) {
+    return <LandingPage />;
+  }
+
+  // If user has no active store selected, force them to stores page
+  // UNLESS they are already on the stores page
+  if (!activeStoreId && Component !== StoresPage) {
+    return <Redirect to="/stores" />;
+  }
+
+  // If on stores page but has active store, allow them to stay (to switch stores)
+  // or redirect to dashboard if they navigated there by accident? 
+  // Better UX: Stores page is always accessible.
+
+  return (
+    <LayoutShell>
+      <Component />
+    </LayoutShell>
+  );
+}
 
 function Router() {
   return (
     <Switch>
-      {/* Add pages below */}
-      {/* <Route path="/" component={Home}/> */}
-      {/* Fallback to 404 */}
+      <Route path="/" component={() => <ProtectedRoute component={DashboardPage} />} />
+      <Route path="/stores" component={() => <ProtectedRoute component={StoresPage} />} />
+      <Route path="/invoices" component={() => <ProtectedRoute component={InvoicesPage} />} />
+      <Route path="/invoices/new" component={() => <ProtectedRoute component={NewInvoicePage} />} />
+      <Route path="/invoices/:id" component={() => <ProtectedRoute component={InvoicesPage} />} /> {/* Detail view reuses list for now or separate */}
+      <Route path="/inventory" component={() => <ProtectedRoute component={DashboardPage} />} /> {/* Placeholder reuse */}
+      <Route path="/dead-stock" component={() => <ProtectedRoute component={DeadStockPage} />} />
+      <Route path="/chat" component={() => <ProtectedRoute component={ChatPage} />} />
+      <Route path="/sales" component={() => <ProtectedRoute component={SalesPage} />} />
       <Route component={NotFound} />
     </Switch>
   );
@@ -20,8 +68,8 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <Toaster />
         <Router />
+        <Toaster />
       </TooltipProvider>
     </QueryClientProvider>
   );
