@@ -1,8 +1,10 @@
 import { db } from "./db";
 import { 
   stores, distributors, products, productAliases, invoices, invoiceItems, salesHistory, inventorySnapshots,
-  type Store, type Distributor, type Product, type Invoice, type InvoiceItem, type SalesHistory, type ProductAlias,
-  type DeadStockReport, type ReorderAlert, type PricingIntelligence, type CurrentInventoryItem
+  type Store, type Product, type Invoice, type InvoiceItem, type Distributor, type InventorySnapshot, type SalesHistory, type ProductAlias,
+  type DeadStockReport, type ReorderAlert, type PricingIntelligence, type CurrentInventoryItem,
+  type DistributorSpend, type StopOrderFlag, type PriceComparison,
+  type InsertStore, type InsertProduct, type InsertInvoice, type InsertInvoiceItem, type InsertDistributor, type InsertSalesHistory
 } from "@shared/schema";
 import { eq, desc, and, sql, sum } from "drizzle-orm";
 

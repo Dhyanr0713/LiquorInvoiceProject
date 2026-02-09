@@ -38,7 +38,7 @@ export async function registerRoutes(
     const imageBase64 = req.file.buffer.toString('base64');
     
     try {
-        const response = await openai.chat.completions.create({
+        const response = await (openai as any).chat.completions.create({
             model: "gpt-5.2",
             messages: [
                 { role: "system", content: "Extract invoice data. JSON structure: {distributor_name, invoice_date, total_amount, items: [{product_name, brand, size_ml, cases, bottles_per_case, cost_per_case, cost_per_bottle}]}" },
@@ -118,7 +118,7 @@ export async function registerRoutes(
     ];
 
     try {
-        const response = await openai.chat.completions.create({
+        const response = await (openai as any).chat.completions.create({
             model: "gpt-5.2",
             messages: [{ role: "system", content: "You are a helpful assistant." }, ...(history || []), { role: "user", content: message }],
             tools: tools as any
@@ -128,14 +128,15 @@ export async function registerRoutes(
         if (msg?.tool_calls) {
             const toolOutputs = [];
             for (const toolCall of msg.tool_calls) {
+                const tc = toolCall as any;
                 let data;
-                if (toolCall.function.name === "get_current_inventory") data = await storage.getCurrentInventory(storeId);
-                if (toolCall.function.name === "get_dead_stock") data = await storage.getDeadStock(storeId, 60);
-                if (toolCall.function.name === "get_distributor_spend") data = await storage.getDistributorSpend(storeId);
-                if (toolCall.function.name === "get_stop_order_flags") data = await storage.getStopOrderFlags(storeId);
-                toolOutputs.push({ tool_call_id: toolCall.id, role: "tool", name: toolCall.function.name, content: JSON.stringify(data?.slice(0, 5) || "No data") });
+                if (tc.function.name === "get_current_inventory") data = await storage.getCurrentInventory(storeId);
+                else if (tc.function.name === "get_dead_stock") data = await storage.getDeadStock(storeId, 60);
+                else if (tc.function.name === "get_distributor_spend") data = await storage.getDistributorSpend(storeId);
+                else if (tc.function.name === "get_stop_order_flags") data = await storage.getStopOrderFlags(storeId);
+                toolOutputs.push({ tool_call_id: tc.id, role: "tool", name: tc.function.name, content: JSON.stringify(data?.slice(0, 5) || "No data") });
             }
-            const final = await openai.chat.completions.create({
+            const final = await (openai as any).chat.completions.create({
                 model: "gpt-5.2",
                 messages: [{ role: "system", content: "You are a helpful assistant." }, ...(history || []), { role: "user", content: message }, msg, ...toolOutputs] as any
             });

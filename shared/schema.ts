@@ -168,13 +168,18 @@ export const insertSalesHistorySchema = createInsertSchema(salesHistory).omit({ 
 
 // === TYPES ===
 export type Store = typeof stores.$inferSelect;
-export type InsertStore = z.infer<typeof insertStoreSchema>;
+export type InsertStore = typeof stores.$inferInsert;
 export type Product = typeof products.$inferSelect;
+export type InsertProduct = typeof products.$inferInsert;
 export type Invoice = typeof invoices.$inferSelect;
+export type InsertInvoice = typeof invoices.$inferInsert;
 export type InvoiceItem = typeof invoiceItems.$inferSelect;
+export type InsertInvoiceItem = typeof invoiceItems.$inferInsert;
 export type Distributor = typeof distributors.$inferSelect;
+export type InsertDistributor = typeof distributors.$inferInsert;
 export type InventorySnapshot = typeof inventorySnapshots.$inferSelect;
 export type SalesHistory = typeof salesHistory.$inferSelect;
+export type InsertSalesHistory = typeof salesHistory.$inferInsert;
 export type ProductAlias = typeof productAliases.$inferSelect;
 
 // Special Types

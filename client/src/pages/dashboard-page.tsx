@@ -1,37 +1,52 @@
 import { useDashboardStats, useReorderAlerts } from "@/hooks/use-dashboard";
 import { useStoreContext } from "@/hooks/use-store-context";
 import { Link } from "wouter";
-import { ArrowUpRight, AlertTriangle, PackageCheck, Receipt, Loader2, ArrowRight, TrendingUp, ShieldCheck } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { ArrowUpRight, AlertTriangle, PackageCheck, Receipt, Loader2, ArrowRight, TrendingUp, ShieldCheck, DollarSign } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { motion } from "framer-motion";
+import { useQuery } from "@tanstack/react-query";
+
+// Utility for class merging
+function cn(...inputs: any[]) {
+  return inputs.filter(Boolean).join(" ");
+}
 
 export default function DashboardPage() {
   const { activeStoreId } = useStoreContext();
   const { data: stats, isLoading: statsLoading } = useDashboardStats(activeStoreId!);
   const { data: alerts, isLoading: alertsLoading } = useReorderAlerts(activeStoreId!);
+  
+  const { data: spendData } = useQuery<any[]>({
+    queryKey: ["/api/dashboard/spend", { storeId: activeStoreId }],
+    enabled: !!activeStoreId
+  });
 
-  // Limit to top 5 urgent items
-  const urgentReorders = alerts?.filter(a => a.status === "Stockout risk").slice(0, 5) || [];
+  const isLoading = statsLoading || alertsLoading;
 
-  if (statsLoading || alertsLoading) {
-    return <div className="h-96 flex items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>;
+  if (isLoading) {
+    return (
+      <div className="h-[60vh] flex items-center justify-center">
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+      </div>
+    );
   }
 
   const statCards = [
     {
       title: "Dead Stock Value",
-      value: `$${stats?.deadStockValue.toLocaleString() || '0'}`,
-      description: "Inventory untouched for 60+ days",
+      value: `$${stats?.deadStockValue?.toLocaleString() || 0}`,
+      description: "Inventory not sold in 60 days",
       icon: AlertTriangle,
       color: "text-amber-600",
       bg: "bg-amber-50",
       link: "/dead-stock"
     },
     {
-      title: "Reorder Needed",
+      title: "Stockout Risks",
       value: stats?.reorderCount || 0,
-      description: "Items at risk of stockout",
+      description: "Items needing reorder soon",
       icon: PackageCheck,
       color: "text-blue-600",
       bg: "bg-blue-50",
@@ -96,16 +111,16 @@ export default function DashboardPage() {
             transition={{ delay: i * 0.1 }}
           >
             <Link href={stat.link}>
-              <Card className="hover:shadow-lg transition-all cursor-pointer border-l-4" style={{ borderLeftColor: stat.color === "text-amber-600" ? "#d97706" : stat.color === "text-blue-600" ? "#2563eb" : stat.color === "text-emerald-600" ? "#059669" : stat.color === "text-red-600" ? "#dc2626" : "#4f46e5" }}>
+              <Card className="hover-elevate cursor-pointer border-l-4" style={{ borderLeftColor: stat.color === "text-amber-600" ? "#d97706" : stat.color === "text-blue-600" ? "#2563eb" : stat.color === "text-emerald-600" ? "#059669" : stat.color === "text-red-600" ? "#dc2626" : "#4f46e5" }}>
                 <CardContent className="p-6">
                   <div className="flex items-start justify-between">
                     <div>
                       <p className="text-sm font-medium text-muted-foreground mb-1">{stat.title}</p>
                       <h3 className="text-3xl font-bold font-display">{stat.value}</h3>
-                      <p className="text-xs text-muted-foreground mt-2">{stat.description}</p>
+                      <p className="text-xs text-muted-foreground mt-1">{stat.description}</p>
                     </div>
-                    <div className={`p-3 rounded-xl ${stat.bg}`}>
-                      <stat.icon className={`w-6 h-6 ${stat.color}`} />
+                    <div className={cn("p-2 rounded-lg", stat.bg)}>
+                      <stat.icon className={cn("w-5 h-5", stat.color)} />
                     </div>
                   </div>
                 </CardContent>
@@ -115,51 +130,116 @@ export default function DashboardPage() {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        <Card className="shadow-sm">
-          <CardHeader>
-            <CardTitle>Urgent Reorders</CardTitle>
-            <CardDescription>Items with critically low stock based on sales velocity</CardDescription>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-base font-medium">Distributor Spend (30d)</CardTitle>
+            <DollarSign className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            {urgentReorders.length > 0 ? (
-              <div className="space-y-4">
-                {urgentReorders.map((item) => (
-                  <div key={item.productId} className="flex items-center justify-between p-3 rounded-lg bg-red-50/50 border border-red-100">
+            <div className="space-y-4 pt-2">
+              {spendData?.length === 0 ? (
+                <p className="text-sm text-muted-foreground py-4">No recent spend data available.</p>
+              ) : (
+                spendData?.map((s: any) => (
+                  <div key={s.distributorId} className="flex items-center justify-between border-b pb-2 last:border-0">
                     <div>
-                      <h4 className="font-semibold text-sm text-foreground">{item.productName}</h4>
-                      <p className="text-xs text-red-600 font-medium">{item.daysSupply} days supply left</p>
+                      <p className="text-sm font-medium">{s.distributorName}</p>
+                      <p className="text-xs text-muted-foreground">Monthly Spend</p>
                     </div>
-                    <div className="text-right">
-                      <p className="text-sm font-bold">{item.bottlesOnHand} bottles</p>
-                      <p className="text-xs text-muted-foreground">on hand</p>
-                    </div>
+                    <p className="text-sm font-bold font-display">${s.monthlySpend.toLocaleString()}</p>
                   </div>
-                ))}
-                <Link href="/inventory" className="block">
-                  <Button variant="ghost" className="w-full mt-2 text-primary hover:text-primary/80">
-                    View All Inventory <ArrowRight className="ml-2 w-4 h-4" />
-                  </Button>
-                </Link>
-              </div>
-            ) : (
-              <div className="text-center py-8 text-muted-foreground">
-                <PackageCheck className="w-12 h-12 mx-auto mb-3 opacity-20" />
-                <p>No urgent reorders needed.</p>
-              </div>
-            )}
+                ))
+              )}
+            </div>
           </CardContent>
         </Card>
 
-        {/* Placeholder for Sales Chart - would use Recharts here */}
-        <Card className="shadow-sm">
-          <CardHeader>
-            <CardTitle>Sales Trend</CardTitle>
-            <CardDescription>Last 30 days revenue</CardDescription>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-base font-medium">Elimination List (Bottom 10%)</CardTitle>
+            <AlertTriangle className="h-4 w-4 text-red-500" />
           </CardHeader>
-          <CardContent className="h-[300px] flex items-center justify-center bg-muted/10 rounded-lg m-6">
-            <p className="text-muted-foreground text-sm">Upload sales history to see trends</p>
-            <Link href="/sales" className="ml-2 underline text-primary text-sm">Upload CSV</Link>
+          <CardContent>
+            <div className="space-y-4 pt-2">
+              {stats?.bottomEfficiency?.length === 0 ? (
+                <p className="text-sm text-muted-foreground py-4">No products flagged for elimination.</p>
+              ) : (
+                stats?.bottomEfficiency?.map((item: any) => (
+                  <div key={item.productId} className="flex items-center justify-between border-b pb-2 last:border-0">
+                    <div>
+                      <p className="text-sm font-medium">{item.productName}</p>
+                      <p className="text-xs text-red-600">Low Efficiency Flag</p>
+                    </div>
+                    <Badge variant="outline" className="text-[10px] text-red-600 border-red-200">Stop Ordering</Badge>
+                  </div>
+                ))
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-xl font-display">Inventory Alerts</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-4">
+              {alerts?.slice(0, 5).map((alert: any) => (
+                <div key={alert.productId} className="flex items-center justify-between border-b pb-4 last:border-0 last:pb-0">
+                  <div className="space-y-1">
+                    <p className="font-medium text-sm">{alert.productName}</p>
+                    <div className="flex gap-2 text-xs text-muted-foreground">
+                      <span>{alert.bottlesOnHand} units</span>
+                      <span>•</span>
+                      <span>{alert.daysSupply} days supply</span>
+                    </div>
+                  </div>
+                  <Badge variant={alert.status === "Stockout risk" ? "destructive" : "secondary"}>
+                    {alert.status}
+                  </Badge>
+                </div>
+              ))}
+              <Link href="/inventory">
+                <Button variant="ghost" className="w-full mt-4 text-primary" size="sm">
+                  View All Inventory <ArrowRight className="ml-2 w-4 h-4" />
+                </Button>
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-xl font-display">Quick Actions</CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-2 gap-4">
+            <Link href="/invoices/new">
+              <Button variant="outline" className="h-24 flex-col gap-2 w-full hover:bg-primary/5 hover:border-primary/50 transition-colors">
+                <Receipt className="w-6 h-6 text-primary" />
+                <span>Add Invoice</span>
+              </Button>
+            </Link>
+            <Link href="/sales">
+              <Button variant="outline" className="h-24 flex-col gap-2 w-full hover:bg-primary/5 hover:border-primary/50 transition-colors">
+                <ArrowUpRight className="w-6 h-6 text-primary" />
+                <span>Upload Sales</span>
+              </Button>
+            </Link>
+            <Link href="/chat">
+              <Button variant="outline" className="h-24 flex-col gap-2 w-full hover:bg-primary/5 hover:border-primary/50 transition-colors">
+                <TrendingUp className="w-6 h-6 text-primary" />
+                <span>Ask AI Assistant</span>
+              </Button>
+            </Link>
+            <Link href="/dead-stock">
+              <Button variant="outline" className="h-24 flex-col gap-2 w-full hover:bg-primary/5 hover:border-primary/50 transition-colors">
+                <AlertTriangle className="w-6 h-6 text-primary" />
+                <span>Dead Stock</span>
+              </Button>
+            </Link>
           </CardContent>
         </Card>
       </div>
