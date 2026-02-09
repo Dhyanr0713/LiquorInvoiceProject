@@ -1,0 +1,145 @@
+GOAL
+Create a **dashboard and dedicated sections** that give owners clear insights from invoices and sales history.  
+The app is **not a POS replacement**, uses **no forecasting**, and relies **only on existing store data** (invoices, sales history, inventory snapshots, product info).
+
+---
+
+## EXISTING FEATURES TO INCLUDE
+
+1. **Current Inventory Section**
+- Shows all products in inventory for the active store
+- Card-based, mobile-first layout
+- Columns per card:
+  - Product name (brand + canonical name)
+  - Size (ml)
+  - Bottles on hand
+  - Inventory value ($)
+  - Days since last sale
+  - Last distributor ordered from
+  - **When Bought** → date of most recent invoice
+- Sort by cash tied up by default
+- Optional filters: Brand, Category, Bottles on hand
+- Bottles on hand = sum(received) − sum(sold)
+- Inventory value = bottles_on_hand × avg cost_per_bottle
+- AI may **phrase answers to user questions** about current inventory, but **cannot invent numbers**
+
+2. **Distributor Price Comparison Section**
+- Shows cost per bottle per distributor
+- Highlights:
+  - Cheapest known distributor
+  - % price difference
+  - Price increases over time
+- Uses only:
+  - Store’s invoices
+  - Aggregated anonymized invoices from other stores (peer pricing)
+- If no peer or historical data exists, show:
+  > “Not enough data to compare distributor pricing for this product.”
+- AI assistant can query function `get_price_comparison(product_id)` for plain-English answers
+
+3. **Dead Stock Section**
+- Flags products with:
+  - No sales in 30 / 60 / 90 days
+  - Bottles_on_hand > X × weekly sales velocity
+- Shows:
+  - Product name
+  - Bottles on hand
+  - Dollar value tied up
+  - Days since last sale
+  - Last distributor ordered from
+- Sorted by cash tied up
+
+4. **Reorder Insights**
+- Calculates avg daily sales (last 30–60 days)
+- Days of supply = bottles_on_hand ÷ avg_daily_sales
+- Status for each product:
+  - “Safe to reorder”
+  - “Hold off”
+  - “Stockout risk in ~X days”
+- AI assistant may query `get_reorder_risks()` to answer questions
+
+5. **Home Dashboard Cards**
+- Best sellers
+- Reorder soon
+- Dead stock value ($)
+- New invoices processed
+- Distributor spend summary
+- Seasonal memory highlights
+- “What should I stop ordering?” top flagged SKUs
+
+---
+
+## NEW FEATURES TO ADD
+
+1. **Distributor Spend Intelligence**
+- Turn invoices into actionable insights:
+  - Monthly spend per distributor
+  - Price creep alerts (e.g., “This vodka is up 9% since last quarter”)
+  - Year-over-year spend comparison (“You spent $X more than last year for same volume”)
+- Use only store invoices
+- AI can phrase plain-English explanations
+- Show as **dashboard card or section**:  
+  Example: “ABC Distributors: $4,820 spent last 30 days, +9% vs last quarter”
+
+2. **“What Should I Stop Ordering?” (Elimination Logic)**
+- Flag SKUs to consider stopping without predicting the future:
+  - Products ordered 3+ times but sales declining
+  - SKUs with high holding cost vs revenue
+  - Bottom 10% of cash efficiency
+- Display as **dashboard card**:  
+  Example: “Bottom 10% cash efficiency: Grey Goose 1L, Tito’s 750ml”
+
+3. **Seasonal Memory**
+- Store historical notes per product:
+  - Manual: “Sells only in summer”, “Didn’t move after holidays”
+  - Automatic: Derived from invoice + sales history (e.g., “Last year this product stalled after March”)
+- AI may **summarize notes**, but **cannot predict future trends**
+- Display in **product detail page** and optionally in dashboard card for quick seasonal insights
+
+---
+
+## AI ASSISTANT INTEGRATION RULES
+
+- AI **cannot invent data or predict trends**
+- AI may **only phrase answers** from the following functions:
+  - `get_dead_stock(days)`
+  - `get_reorder_risks()`
+  - `get_top_sellers(range)`
+  - `get_cash_tied_up()`
+  - `get_price_comparison(product_id)`
+  - `get_distributor_spend()`
+  - `get_seasonal_notes(product_id)`
+  - `get_stop_order_flags()`
+- If required data is missing, respond:
+  > “I don’t have enough data to answer that yet.”
+
+Example question flows:
+- “Which product is tying up the most cash?” → Dead stock + inventory snapshot
+- “Which distributor is cheapest for Tito’s 750ml?” → Distributor price comparison
+- “What should I stop ordering?” → Stop-order flags
+
+---
+
+## UI / DASHBOARD INTEGRATION
+
+- Mobile-first, card-based
+- Quick scan, no charts required
+- Each card must clearly show **numbers, dates, and key flags**
+- Sections:
+  1. Current Inventory
+  2. Dead Stock
+  3. Reorder Alerts
+  4. Distributor Price Comparison
+  5. Distributor Spend Intelligence
+  6. Seasonal Memory
+  7. What Should I Stop Ordering?
+- Home dashboard shows summary cards from all sections
+
+---
+
+## SUCCESS CRITERIA
+
+- Invoice upload < 30 seconds
+- Inventory and dead stock update automatically
+- Cash tied up, distributor pricing, and stop-order insights visible same day
+- Owners can use **AI assistant** for plain-English Q&A
+- All numbers traceable to invoices and sales history only

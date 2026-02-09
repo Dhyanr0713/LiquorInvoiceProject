@@ -96,11 +96,25 @@ export async function registerRoutes(
     res.json(await storage.getCurrentInventory(Number(req.query.storeId)));
   });
 
+  app.get("/api/dashboard/spend", isAuthenticated, async (req: any, res) => {
+    res.json(await storage.getDistributorSpend(Number(req.query.storeId)));
+  });
+
+  app.get("/api/dashboard/stop-ordering", isAuthenticated, async (req: any, res) => {
+    res.json(await storage.getStopOrderFlags(Number(req.query.storeId)));
+  });
+
+  app.get("/api/products/:id/price-comparison", isAuthenticated, async (req: any, res) => {
+    res.json(await storage.getPriceComparison(Number(req.params.id)));
+  });
+
   app.post("/api/chat/ask", isAuthenticated, async (req: any, res) => {
     const { storeId, message, history } = req.body;
     const tools = [
         { type: "function", function: { name: "get_current_inventory", description: "Get inventory snapshot", parameters: { type: "object", properties: {} } } },
-        { type: "function", function: { name: "get_dead_stock", description: "Get dead stock", parameters: { type: "object", properties: { days: { type: "number" } } } } }
+        { type: "function", function: { name: "get_dead_stock", description: "Get dead stock", parameters: { type: "object", properties: { days: { type: "number" } } } } },
+        { type: "function", function: { name: "get_distributor_spend", description: "Get distributor spend intelligence", parameters: { type: "object", properties: {} } } },
+        { type: "function", function: { name: "get_stop_order_flags", description: "Get products flagged for elimination", parameters: { type: "object", properties: {} } } }
     ];
 
     try {
@@ -117,6 +131,8 @@ export async function registerRoutes(
                 let data;
                 if (toolCall.function.name === "get_current_inventory") data = await storage.getCurrentInventory(storeId);
                 if (toolCall.function.name === "get_dead_stock") data = await storage.getDeadStock(storeId, 60);
+                if (toolCall.function.name === "get_distributor_spend") data = await storage.getDistributorSpend(storeId);
+                if (toolCall.function.name === "get_stop_order_flags") data = await storage.getStopOrderFlags(storeId);
                 toolOutputs.push({ tool_call_id: toolCall.id, role: "tool", name: toolCall.function.name, content: JSON.stringify(data?.slice(0, 5) || "No data") });
             }
             const final = await openai.chat.completions.create({

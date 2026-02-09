@@ -47,6 +47,15 @@ export default function DashboardPage() {
       link: "/invoices"
     },
     {
+      title: "Stop Ordering",
+      value: stats?.stopOrderCount || 0,
+      description: "Low efficiency items",
+      icon: AlertTriangle,
+      color: "text-red-600",
+      bg: "bg-red-50",
+      link: "/dead-stock"
+    },
+    {
       title: "Average Margin",
       value: `${stats?.totalMargin || 0}%`,
       description: "Store-wide profit analysis",
@@ -87,7 +96,7 @@ export default function DashboardPage() {
             transition={{ delay: i * 0.1 }}
           >
             <Link href={stat.link}>
-              <Card className="hover:shadow-lg transition-all cursor-pointer border-l-4" style={{ borderLeftColor: stat.color === "text-amber-600" ? "#d97706" : stat.color === "text-blue-600" ? "#2563eb" : stat.color === "text-emerald-600" ? "#059669" : "#4f46e5" }}>
+              <Card className="hover:shadow-lg transition-all cursor-pointer border-l-4" style={{ borderLeftColor: stat.color === "text-amber-600" ? "#d97706" : stat.color === "text-blue-600" ? "#2563eb" : stat.color === "text-emerald-600" ? "#059669" : stat.color === "text-red-600" ? "#dc2626" : "#4f46e5" }}>
                 <CardContent className="p-6">
                   <div className="flex items-start justify-between">
                     <div>

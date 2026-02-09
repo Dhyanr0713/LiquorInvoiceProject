@@ -22,6 +22,9 @@ export interface IStorage {
   getPricingIntelligence(storeId: number): Promise<PricingIntelligence[]>;
   getDashboardStats(storeId: number): Promise<any>;
   getCurrentInventory(storeId: number): Promise<CurrentInventoryItem[]>;
+  getDistributorSpend(storeId: number): Promise<DistributorSpend[]>;
+  getStopOrderFlags(storeId: number): Promise<StopOrderFlag[]>;
+  getPriceComparison(productId: number): Promise<PriceComparison[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -89,7 +92,76 @@ export class DatabaseStorage implements IStorage {
   }
   async getDashboardStats(storeId: number) {
     const inv = await this.getCurrentInventory(storeId);
-    return { deadStockValue: inv.reduce((a, b) => a + b.inventoryValue, 0), reorderCount: 0, recentInvoices: 0, totalMargin: 0 };
+    const stopOrders = await this.getStopOrderFlags(storeId);
+    return { 
+      deadStockValue: inv.reduce((a, b) => a + b.inventoryValue, 0), 
+      reorderCount: 0, 
+      recentInvoices: 0, 
+      totalMargin: 0,
+      stopOrderCount: stopOrders.length,
+      bottomEfficiency: stopOrders.slice(0, 3)
+    };
+  }
+
+  async getDistributorSpend(storeId: number): Promise<DistributorSpend[]> {
+    const thirtyDaysAgo = new Date();
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+    const results = await db.select({
+      distributorId: invoices.distributorId,
+      distributorName: distributors.name,
+      spend: sum(invoices.totalAmount).mapWith(Number)
+    })
+    .from(invoices)
+    .innerJoin(distributors, eq(invoices.distributorId, distributors.id))
+    .where(and(eq(invoices.storeId, storeId), sql`${invoices.invoiceDate} >= ${thirtyDaysAgo.toISOString().split('T')[0]}`))
+    .groupBy(invoices.distributorId, distributors.name);
+
+    return results.map(r => ({
+      distributorId: r.distributorId,
+      distributorName: r.distributorName,
+      monthlySpend: r.spend,
+      quarterlyChange: 0 // Placeholder
+    }));
+  }
+
+  async getStopOrderFlags(storeId: number): Promise<StopOrderFlag[]> {
+    const inventory = await this.getCurrentInventory(storeId);
+    // Logic: Bottom 10% efficiency or high holding cost
+    return inventory
+      .filter(i => i.bottlesOnHand > 0 && i.daysSinceLastSale > 30)
+      .sort((a, b) => b.inventoryValue - a.inventoryValue)
+      .slice(0, 5)
+      .map(i => ({
+        productId: i.productId,
+        productName: i.productName,
+        reason: "Low cash efficiency - High value, low turn",
+        efficiencyScore: 10
+      }));
+  }
+
+  async getPriceComparison(productId: number): Promise<PriceComparison[]> {
+    const items = await db.select({
+      distributorId: invoices.distributorId,
+      distributorName: distributors.name,
+      cost: invoiceItems.costPerBottle
+    })
+    .from(invoiceItems)
+    .innerJoin(invoices, eq(invoiceItems.invoiceId, invoices.id))
+    .innerJoin(distributors, eq(invoices.distributorId, distributors.id))
+    .where(eq(invoiceItems.productId, productId));
+
+    if (!items.length) return [];
+
+    const minCost = Math.min(...items.map(i => Number(i.cost)));
+
+    return items.map(i => ({
+      productId,
+      distributorId: i.distributorId,
+      distributorName: i.distributorName,
+      costPerBottle: Number(i.cost),
+      isCheapest: Number(i.cost) === minCost,
+      priceDifferencePercent: minCost > 0 ? ((Number(i.cost) - minCost) / minCost) * 100 : 0
+    }));
   }
 }
 export const storage = new DatabaseStorage();

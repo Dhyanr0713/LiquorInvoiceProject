@@ -219,3 +219,26 @@ export type CurrentInventoryItem = {
   whenBought: string;
   daysSinceLastSale: number;
 };
+
+export type DistributorSpend = {
+  distributorId: number;
+  distributorName: string;
+  monthlySpend: number;
+  quarterlyChange: number;
+};
+
+export type StopOrderFlag = {
+  productId: number;
+  productName: string;
+  reason: string;
+  efficiencyScore: number;
+};
+
+export type PriceComparison = {
+  productId: number;
+  distributorId: number;
+  distributorName: string;
+  costPerBottle: number;
+  isCheapest: boolean;
+  priceDifferencePercent: number;
+};
