@@ -2,6 +2,7 @@ import { useDeadStock } from "@/hooks/use-dashboard";
 import { useStoreContext } from "@/hooks/use-store-context";
 import { Loader2, AlertTriangle } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import {
   Table,
   TableBody,
@@ -45,7 +46,7 @@ export default function DeadStockPage() {
                 <TableHead>Last Distributor</TableHead>
                 <TableHead className="text-right">Bottles On Hand</TableHead>
                 <TableHead className="text-right">Days Since Sale</TableHead>
-                <TableHead className="text-right">Value</TableHead>
+                <TableHead className="text-right">Value & Strategy</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -56,13 +57,20 @@ export default function DeadStockPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                deadStock?.map((item) => (
+                deadStock?.map((item: any) => (
                   <TableRow key={item.productId}>
                     <TableCell className="font-medium">{item.productName}</TableCell>
                     <TableCell className="text-muted-foreground">{item.lastDistributor}</TableCell>
                     <TableCell className="text-right">{item.bottlesOnHand}</TableCell>
                     <TableCell className="text-right text-amber-600 font-medium">{item.daysSinceSale} days</TableCell>
-                    <TableCell className="text-right font-bold">${Number(item.value).toFixed(2)}</TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex flex-col items-end">
+                        <span className="font-bold">${Number(item.value).toFixed(2)}</span>
+                        <Badge variant="outline" className="text-[10px] h-4 px-1 mt-1 text-amber-600 border-amber-200 bg-amber-50 whitespace-nowrap">
+                          -{item.suggestedMarkdown || 10}% Markdown
+                        </Badge>
+                      </div>
+                    </TableCell>
                   </TableRow>
                 ))
               )}

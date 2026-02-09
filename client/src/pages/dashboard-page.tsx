@@ -1,7 +1,7 @@
 import { useDashboardStats, useReorderAlerts } from "@/hooks/use-dashboard";
 import { useStoreContext } from "@/hooks/use-store-context";
 import { Link } from "wouter";
-import { ArrowUpRight, AlertTriangle, PackageCheck, Receipt, Loader2, ArrowRight } from "lucide-react";
+import { ArrowUpRight, AlertTriangle, PackageCheck, Receipt, Loader2, ArrowRight, TrendingUp, ShieldCheck } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { motion } from "framer-motion";
@@ -46,6 +46,15 @@ export default function DashboardPage() {
       bg: "bg-emerald-50",
       link: "/invoices"
     },
+    {
+      title: "Average Margin",
+      value: `${stats?.totalMargin || 0}%`,
+      description: "Store-wide profit analysis",
+      icon: TrendingUp,
+      color: "text-indigo-600",
+      bg: "bg-indigo-50",
+      link: "/pricing"
+    },
   ];
 
   return (
@@ -55,12 +64,18 @@ export default function DashboardPage() {
           <h1 className="text-3xl font-display font-bold text-foreground">Dashboard</h1>
           <p className="text-muted-foreground">Overview of your store performance</p>
         </div>
-        <Link href="/invoices/new">
-          <Button size="lg" className="shadow-lg shadow-primary/20">
-            <ArrowUpRight className="mr-2 h-4 w-4" />
-            Upload Invoice
+        <div className="flex items-center gap-3">
+          <Button variant="outline" className="shadow-sm">
+            <ShieldCheck className="mr-2 h-4 w-4" />
+            Compliance Audit
           </Button>
-        </Link>
+          <Link href="/invoices/new">
+            <Button size="lg" className="shadow-lg shadow-primary/20">
+              <ArrowUpRight className="mr-2 h-4 w-4" />
+              Upload Invoice
+            </Button>
+          </Link>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -72,7 +87,7 @@ export default function DashboardPage() {
             transition={{ delay: i * 0.1 }}
           >
             <Link href={stat.link}>
-              <Card className="hover:shadow-lg transition-all cursor-pointer border-l-4" style={{ borderLeftColor: stat.color === "text-amber-600" ? "#d97706" : stat.color === "text-blue-600" ? "#2563eb" : "#059669" }}>
+              <Card className="hover:shadow-lg transition-all cursor-pointer border-l-4" style={{ borderLeftColor: stat.color === "text-amber-600" ? "#d97706" : stat.color === "text-blue-600" ? "#2563eb" : stat.color === "text-emerald-600" ? "#059669" : "#4f46e5" }}>
                 <CardContent className="p-6">
                   <div className="flex items-start justify-between">
                     <div>
