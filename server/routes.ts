@@ -217,6 +217,13 @@ export async function registerRoutes(
       res.json(intelligence);
   });
 
+  app.get("/api/inventory", isAuthenticated, async (req: any, res) => {
+    const storeId = Number(req.query.storeId);
+    if (!storeId) return res.status(400).json({ message: "Store ID required" });
+    const inventory = await storage.getCurrentInventory(storeId);
+    res.json(inventory);
+  });
+
   // === CHAT ASSISTANT ===
   app.post(api.chat.ask.path, isAuthenticated, async (req: any, res) => {
       const { storeId, message, history } = req.body;
@@ -252,6 +259,14 @@ export async function registerRoutes(
                   description: "Get spend per distributor",
                   parameters: { type: "object", properties: {} }
               }
+          },
+          {
+              type: "function",
+              function: {
+                  name: "get_current_inventory",
+                  description: "Get current inventory snapshot including bottles on hand and inventory value",
+                  parameters: { type: "object", properties: {} }
+              }
           }
       ];
       
@@ -281,6 +296,9 @@ export async function registerRoutes(
                       result = JSON.stringify(data.slice(0, 5)); // Limit context
                   } else if (fn.name === "get_reorder_risks") {
                       const data = await storage.getReorderRisks(storeId);
+                      result = JSON.stringify(data.slice(0, 5));
+                  } else if (fn.name === "get_current_inventory") {
+                      const data = await storage.getCurrentInventory(storeId);
                       result = JSON.stringify(data.slice(0, 5));
                   }
                   

@@ -2,13 +2,13 @@ import { db } from "./db";
 import { 
   stores, distributors, products, productAliases, invoices, invoiceItems, salesHistory, inventorySnapshots,
   type Store, type InsertStore,
-  type Distributor, type InsertDistributor,
+  type Distributor,
   type Product, 
-  type Invoice, type InsertInvoice,
+  type Invoice,
   type InvoiceItem, 
-  type SalesHistory, type InsertSalesHistory,
+  type SalesHistory,
   type ProductAlias,
-  type DeadStockReport, type ReorderAlert
+  type DeadStockReport, type ReorderAlert, type PricingIntelligence, type CurrentInventoryItem
 } from "@shared/schema";
 import { eq, desc, and, sql, sum } from "drizzle-orm";
 
@@ -45,6 +45,9 @@ export interface IStorage {
   getReorderRisks(storeId: number): Promise<ReorderAlert[]>;
   getPricingIntelligence(storeId: number): Promise<PricingIntelligence[]>;
   getDashboardStats(storeId: number): Promise<{ deadStockValue: number; reorderCount: number; recentInvoices: number; totalMargin: number }>;
+  getCurrentInventory(storeId: number): Promise<CurrentInventoryItem[]>;
+  getPricingIntelligence(storeId: number): Promise<PricingIntelligence[]>;
+  getReorderRisks(storeId: number): Promise<ReorderAlert[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -396,6 +399,66 @@ export class DatabaseStorage implements IStorage {
     }
 
     return alerts.sort((a, b) => a.daysSupply - b.daysSupply);
+  }
+
+  async getCurrentInventory(storeId: number): Promise<CurrentInventoryItem[]> {
+    // 1. Calculate Received per product
+    const received = await db.select({
+      productId: invoiceItems.productId,
+      totalReceived: sum(invoiceItems.totalBottles).mapWith(Number),
+      lastDistributorName: sql<string>`MAX(${distributors.name})`,
+      lastPurchaseDate: sql<string>`MAX(${invoices.invoiceDate})`,
+      avgCost: sql<number>`AVG(${invoiceItems.costPerBottle})`
+    })
+    .from(invoiceItems)
+    .innerJoin(invoices, eq(invoiceItems.invoiceId, invoices.id))
+    .innerJoin(distributors, eq(invoices.distributorId, distributors.id))
+    .where(and(eq(invoices.storeId, storeId), sql`${invoiceItems.productId} IS NOT NULL`))
+    .groupBy(invoiceItems.productId);
+
+    // 2. Calculate Sold per product
+    const sold = await db.select({
+      productId: salesHistory.productId,
+      totalSold: sum(salesHistory.bottlesSold).mapWith(Number),
+      lastSaleDate: sql<string>`MAX(${salesHistory.date})`
+    })
+    .from(salesHistory)
+    .where(eq(salesHistory.storeId, storeId))
+    .groupBy(salesHistory.productId);
+
+    const soldMap = new Map(sold.map(s => [s.productId, s]));
+    const productsList = await db.select().from(products).where(eq(products.storeId, storeId));
+    const productsMap = new Map(productsList.map(p => [p.id, p]));
+
+    const inventory: CurrentInventoryItem[] = [];
+
+    for (const r of received) {
+      if (!r.productId) continue;
+      const product = productsMap.get(r.productId);
+      if (!product) continue;
+
+      const s = soldMap.get(r.productId);
+      const totalSold = s?.totalSold || 0;
+      const bottlesOnHand = Math.max(0, r.totalReceived - totalSold);
+      
+      const lastSaleDate = s?.lastSaleDate ? new Date(s.lastSaleDate) : new Date(0);
+      const daysSinceLastSale = Math.floor((Date.now() - lastSaleDate.getTime()) / (1000 * 60 * 60 * 24));
+
+      inventory.push({
+        productId: r.productId,
+        productName: product.canonicalName,
+        brand: product.brand,
+        sizeMl: product.sizeMl,
+        category: product.category,
+        bottlesOnHand,
+        inventoryValue: bottlesOnHand * Number(r.avgCost || 0),
+        lastDistributor: r.lastDistributorName || "Unknown",
+        whenBought: r.lastPurchaseDate || "N/A",
+        daysSinceLastSale
+      });
+    }
+
+    return inventory.sort((a, b) => b.inventoryValue - a.inventoryValue);
   }
 }
 

@@ -1,0 +1,67 @@
+TASK
+Add a **dedicated “Current Inventory” section** to the app that shows the store’s inventory snapshot using existing data only. Include a "When Bought" field showing the most recent purchase date from a distributor.
+
+DATA SOURCES
+- InventorySnapshot
+  - store_id
+  - product_id
+  - date
+  - bottles_on_hand
+  - inventory_value
+- Product
+  - canonical_name
+  - brand
+  - size_ml
+- InvoiceItem
+  - invoice_id
+  - product_id
+  - cost_per_bottle
+  - cases
+  - bottles_per_case
+- Invoice
+  - invoice_date
+  - distributor_id
+- SalesHistory (optional)
+  - bottles_sold
+  - last_sale_date
+
+LOGIC REQUIREMENTS
+1. Show **all products currently in inventory** for the active store.
+2. Include on each product card:
+   - Product name (brand + canonical name)
+   - Size (ml)
+   - Bottles on hand
+   - Inventory value ($)
+   - Days since last sale
+   - Last distributor ordered from
+   - **When Bought** → date of most recent invoice for this product
+3. Sort products by **cash tied up** by default (highest first).
+4. Allow optional filters by:
+   - Brand
+   - Category
+   - Bottles on hand
+5. Calculations:
+   - Bottles on hand = sum(total bottles received) − sum(bottles sold)
+   - Inventory value = bottles_on_hand × average cost_per_bottle
+
+UI REQUIREMENTS
+- Mobile-first, card-based layout
+- Each card clearly shows bottles, dollar value, and “When Bought”
+- No charts required
+- Easy scroll and quick scanning
+
+AI INTEGRATION
+- AI may only **phrase human-readable responses** when asked about current inventory
+- AI may not calculate inventory or invent numbers
+- Example questions AI can answer:
+   - “How many bottles of Tito’s 750ml do I have on hand?”
+   - “Which product is tying up the most cash?”
+   - “When did I last buy Grey Goose 1L?”
+- If data is missing, respond:
+   “I don’t have enough data to answer that yet.”
+
+SUCCESS CRITERIA
+- Current inventory is visible immediately after login
+- Values are accurate and fully traceable to stored invoices and sales history
+- “When Bought” clearly shows most recent purchase date
+- Owners can quickly scan cash tied up, inventory counts, and purchase recency

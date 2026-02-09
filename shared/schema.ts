@@ -206,3 +206,16 @@ export type ReorderAlert = {
   daysSupply: number;
   status: "Safe to reorder" | "Hold off" | "Stockout risk";
 };
+
+export type CurrentInventoryItem = {
+  productId: number;
+  productName: string;
+  brand: string;
+  sizeMl: number;
+  category: string | null;
+  bottlesOnHand: number;
+  inventoryValue: number;
+  lastDistributor: string;
+  whenBought: string;
+  daysSinceLastSale: number;
+};

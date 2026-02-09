@@ -13,6 +13,7 @@ import StoresPage from "@/pages/stores-page";
 import DashboardPage from "@/pages/dashboard-page";
 import PricingPage from "@/pages/pricing";
 import InvoicesPage, { NewInvoicePage } from "@/pages/invoices-page";
+import InventoryPage from "@/pages/inventory-page";
 import DeadStockPage from "@/pages/dead-stock-page";
 import ChatPage from "@/pages/chat-page";
 import SalesPage from "@/pages/sales-page";
@@ -37,10 +38,6 @@ function ProtectedRoute({ component: Component }: { component: React.ComponentTy
     return <Redirect to="/stores" />;
   }
 
-  // If on stores page but has active store, allow them to stay (to switch stores)
-  // or redirect to dashboard if they navigated there by accident? 
-  // Better UX: Stores page is always accessible.
-
   return (
     <LayoutShell>
       <Component />
@@ -55,9 +52,9 @@ function Router() {
       <Route path="/stores" component={() => <ProtectedRoute component={StoresPage} />} />
       <Route path="/invoices" component={() => <ProtectedRoute component={InvoicesPage} />} />
       <Route path="/invoices/new" component={() => <ProtectedRoute component={NewInvoicePage} />} />
-      <Route path="/invoices/:id" component={() => <ProtectedRoute component={InvoicesPage} />} /> {/* Detail view reuses list for now or separate */}
+      <Route path="/invoices/:id" component={() => <ProtectedRoute component={InvoicesPage} />} />
       <Route path="/pricing" component={() => <ProtectedRoute component={PricingPage} />} />
-      <Route path="/inventory" component={() => <ProtectedRoute component={DashboardPage} />} /> {/* Placeholder reuse */}
+      <Route path="/inventory" component={() => <ProtectedRoute component={InventoryPage} />} />
       <Route path="/dead-stock" component={() => <ProtectedRoute component={DeadStockPage} />} />
       <Route path="/chat" component={() => <ProtectedRoute component={ChatPage} />} />
       <Route path="/sales" component={() => <ProtectedRoute component={SalesPage} />} />
