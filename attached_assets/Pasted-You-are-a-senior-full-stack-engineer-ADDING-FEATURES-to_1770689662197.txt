@@ -1,0 +1,120 @@
+You are a senior full-stack engineer ADDING FEATURES to an EXISTING mobile-first web application.
+
+IMPORTANT:
+- Do NOT rebuild the app
+- Do NOT change existing tables unless explicitly instructed
+- Do NOT remove or rename existing features
+- Only ADD new components, tables, and logic as described below
+
+This app already has:
+- Inventory driven by invoices and sales history
+- InventorySnapshot logic
+- Distributor tracking
+- Dead stock, reorder logic, and distributor price comparison
+- An AI assistant that only phrases answers (no calculations)
+
+Your task is to ADD the following features without breaking existing behavior.
+
+---
+
+FEATURE 1: MANUAL INVENTORY INSERT (ADD-ON)
+
+Add an **“Add Inventory Manually” button** inside the existing **Current Inventory section**.
+
+UI:
+- Button opens a modal (do not replace existing inventory view)
+- Mobile-first layout
+- Clear warning text: “Manual entries affect inventory totals.”
+
+Inputs:
+- Product (select existing or create new)
+- Brand
+- Bottle size (ml)
+- Cases purchased
+- Bottles per case
+- Total bottles (auto-calculated)
+- Cost per case
+- Cost per bottle (auto-calculated)
+- Distributor / vendor
+- Date purchased
+- Optional notes
+
+Logic:
+- Create a new Invoice record with `manual_entry = true`
+- Create InvoiceItem records as usual
+- Reuse existing inventory calculation logic
+- Include manual entries in inventory snapshots, distributor spend, and price comparison
+- Do NOT bypass validation or calculations
+
+---
+
+FEATURE 2: FLOOR PLAN SECTION (ADD NEW PAGE)
+
+Add a **new Floor Plan section/page**.
+
+Requirements:
+- Allow upload of PDF or image
+- Associate one or more floor plans to a Store
+- Display uploaded floor plan in read-only view
+- Allow optional text-based zone labels (no AI, no image analysis)
+
+Do NOT modify inventory logic based on floor plans.
+
+---
+
+FEATURE 3: INVENTORY SHRINKAGE (ADD-ON)
+
+Add a **new Inventory Shrinkage section**.
+
+Database:
+- Create a new table `InventoryShrinkage`
+  - store_id
+  - product_id
+  - bottles_lost
+  - reason (spill, breakage, theft, adjustment)
+  - date
+  - optional floor_plan_zone
+  - notes
+
+Logic:
+- Shrinkage reduces bottles_on_hand
+- Shrinkage does NOT count as sales
+- Shrinkage affects InventorySnapshot and cash tied up
+- Preserve historical snapshots
+
+UI:
+- Simple form to log shrinkage
+- List view of past shrinkage events
+- Summary totals (7 / 30 / 90 days)
+
+---
+
+DASHBOARD ADDITIONS (NON-DESTRUCTIVE)
+
+Add new dashboard cards without removing existing ones:
+- Manual inventory added (last 30 days)
+- Shrinkage loss ($)
+- Product with highest shrinkage
+
+---
+
+AI ASSISTANT INTEGRATION
+
+AI rules remain unchanged:
+- AI may only phrase answers
+- AI may only use existing query functions
+- Add new query functions:
+  - get_shrinkage_summary(range)
+  - get_manual_inventory_entries(range)
+
+If data is missing:
+“I don’t have enough data to answer that yet.”
+
+---
+
+CONSTRAINTS
+- Do NOT rebuild the app
+- Do NOT replace POS logic
+- No forecasting
+- No AI guessing
+- All numbers must come from stored data
