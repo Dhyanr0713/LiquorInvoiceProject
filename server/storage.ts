@@ -1,14 +1,14 @@
 import { db } from "./db";
 import { 
   stores, distributors, products, productAliases, invoices, invoiceItems, salesHistory, inventorySnapshots,
-  floorPlans, inventoryShrinkage,
+  floorPlans, inventoryShrinkage, sales,
   type Store, type Product, type Invoice, type InvoiceItem, type Distributor, type InventorySnapshot, type SalesHistory, type ProductAlias,
-  type FloorPlan, type InventoryShrinkage as Shrinkage,
+  type FloorPlan, type InventoryShrinkage as Shrinkage, type Sale,
   type DeadStockReport, type ReorderAlert, type PricingIntelligence, type CurrentInventoryItem,
-  type DistributorSpend, type StopOrderFlag, type PriceComparison,
+  type DistributorSpend, type StopOrderFlag, type PriceComparison, type SalesSummary, type TopProduct,
   type InsertStore, type InsertProduct, type InsertInvoice, type InsertInvoiceItem, type InsertDistributor, type InsertSalesHistory
 } from "@shared/schema";
-import { eq, desc, and, sql, sum, lt, gte } from "drizzle-orm";
+import { eq, desc, and, sql, sum, lt, gte, asc, count } from "drizzle-orm";
 
 export interface IStorage {
   getStores(ownerId: string): Promise<Store[]>;
@@ -30,13 +30,21 @@ export interface IStorage {
   getStopOrderFlags(storeId: number): Promise<StopOrderFlag[]>;
   getPriceComparison(productId: number): Promise<PriceComparison[]>;
   
-  // New Methods
+  // Floor Plans & Shrinkage
   getFloorPlans(storeId: number): Promise<FloorPlan[]>;
   createFloorPlan(plan: any): Promise<FloorPlan>;
   getShrinkage(storeId: number): Promise<Shrinkage[]>;
   createShrinkage(shrinkage: any): Promise<Shrinkage>;
   getShrinkageSummary(storeId: number, days: number): Promise<any>;
   getManualInventoryEntries(storeId: number, days: number): Promise<any[]>;
+  
+  // Sales
+  createSale(saleData: any): Promise<Sale>;
+  getSales(storeId: number, filters?: any): Promise<Sale[]>;
+  getSalesSummary(storeId: number, filters?: any): Promise<SalesSummary>;
+  getSalesTopProducts(storeId: number, sortBy: string, limit: number): Promise<TopProduct[]>;
+  getSalesMarginProducts(storeId: number, type: "low" | "high"): Promise<TopProduct[]>;
+  getSalesTimeSeries(storeId: number, groupBy: string, filters?: any): Promise<any[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -67,9 +75,14 @@ export class DatabaseStorage implements IStorage {
   }
   async getDeadStock(storeId: number, days: number = 60): Promise<DeadStockReport[]> {
     const inv = await this.getCurrentInventory(storeId);
-    return inv.filter(i => i.daysSinceLastSale > days).map(i => ({
+    return inv.filter(i => {
+      if (i.daysSinceLastSale > 90) return true;
+      if (i.bottlesOnHand > 0 && i.daysSinceLastSale > 60) return true;
+      return false;
+    }).map(i => ({
       productId: i.productId, productName: i.productName, bottlesOnHand: i.bottlesOnHand,
-      value: i.inventoryValue, daysSinceSale: i.daysSinceLastSale, lastDistributor: i.lastDistributor, suggestedMarkdown: i.daysSinceLastSale > 90 ? 25 : 10
+      value: i.inventoryValue, daysSinceSale: i.daysSinceLastSale, lastDistributor: i.lastDistributor,
+      suggestedMarkdown: i.daysSinceLastSale > 120 ? 30 : i.daysSinceLastSale > 90 ? 25 : 15
     }));
   }
   async getCurrentInventory(storeId: number): Promise<CurrentInventoryItem[]> {
@@ -255,6 +268,204 @@ export class DatabaseStorage implements IStorage {
         eq(invoices.manualEntry, true),
         gte(invoices.invoiceDate, dateLimit.toISOString().split('T')[0])
       ));
+  }
+
+  async createSale(saleData: any): Promise<Sale> {
+    const { storeId, productId, quantitySold, salePrice, saleDate, paymentMethod, customerId, invoiceNumber, notes } = saleData;
+    
+    const [product] = await db.select().from(products).where(eq(products.id, productId));
+    if (!product) throw new Error("Product not found");
+    
+    const inventory = await this.getCurrentInventory(storeId);
+    const productInv = inventory.find(i => i.productId === productId);
+    const currentStock = productInv?.bottlesOnHand || 0;
+    if (currentStock < quantitySold) {
+      throw new Error(`Insufficient stock. Available: ${currentStock}, Requested: ${quantitySold}`);
+    }
+    
+    const avgCostRows = await db.select({ avg: sql<number>`AVG(${invoiceItems.costPerBottle})` })
+      .from(invoiceItems).where(eq(invoiceItems.productId, productId));
+    const costPrice = Number(avgCostRows[0]?.avg || 0);
+    
+    const totalRevenue = quantitySold * Number(salePrice);
+    const totalCost = quantitySold * costPrice;
+    const grossProfit = totalRevenue - totalCost;
+    const profitMarginPercent = totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : 0;
+    
+    const [sale] = await db.insert(sales).values({
+      storeId,
+      productId,
+      productName: product.canonicalName,
+      customerId: customerId || null,
+      quantitySold,
+      costPrice: String(Math.round(costPrice * 100) / 100),
+      salePrice: String(salePrice),
+      totalRevenue: String(Math.round(totalRevenue * 100) / 100),
+      totalCost: String(Math.round(totalCost * 100) / 100),
+      grossProfit: String(Math.round(grossProfit * 100) / 100),
+      profitMarginPercent: String(Math.round(profitMarginPercent * 100) / 100),
+      saleDate,
+      paymentMethod,
+      invoiceNumber: invoiceNumber || null,
+      notes: notes || null,
+    }).returning();
+    
+    const dateStr = saleDate;
+    const existing = await db.select().from(salesHistory)
+      .where(and(eq(salesHistory.storeId, storeId), eq(salesHistory.productId, productId), eq(salesHistory.date, dateStr)));
+    
+    if (existing.length > 0) {
+      await db.update(salesHistory)
+        .set({ bottlesSold: existing[0].bottlesSold + quantitySold })
+        .where(eq(salesHistory.id, existing[0].id));
+    } else {
+      await db.insert(salesHistory).values({ storeId, productId, date: dateStr, bottlesSold: quantitySold });
+    }
+    
+    return sale;
+  }
+
+  async getSales(storeId: number, filters?: any): Promise<Sale[]> {
+    const conditions = [eq(sales.storeId, storeId)];
+    
+    if (filters?.startDate) conditions.push(gte(sales.saleDate, filters.startDate));
+    if (filters?.endDate) conditions.push(sql`${sales.saleDate} <= ${filters.endDate}`);
+    if (filters?.productId) conditions.push(eq(sales.productId, Number(filters.productId)));
+    if (filters?.paymentMethod) conditions.push(eq(sales.paymentMethod, filters.paymentMethod));
+    if (filters?.customerId) conditions.push(eq(sales.customerId, filters.customerId));
+    if (filters?.search) conditions.push(sql`${sales.productName} ILIKE ${'%' + filters.search + '%'}`);
+    
+    return db.select().from(sales)
+      .where(and(...conditions))
+      .orderBy(desc(sales.saleDate), desc(sales.id));
+  }
+
+  async getSalesSummary(storeId: number, filters?: any): Promise<SalesSummary> {
+    const conditions = [eq(sales.storeId, storeId)];
+    if (filters?.startDate) conditions.push(gte(sales.saleDate, filters.startDate));
+    if (filters?.endDate) conditions.push(sql`${sales.saleDate} <= ${filters.endDate}`);
+    if (filters?.productId) conditions.push(eq(sales.productId, Number(filters.productId)));
+    if (filters?.paymentMethod) conditions.push(eq(sales.paymentMethod, filters.paymentMethod));
+    if (filters?.customerId) conditions.push(eq(sales.customerId, filters.customerId));
+    
+    const [result] = await db.select({
+      totalRevenue: sql<number>`COALESCE(SUM(${sales.totalRevenue}::numeric), 0)`,
+      totalCost: sql<number>`COALESCE(SUM(${sales.totalCost}::numeric), 0)`,
+      totalGrossProfit: sql<number>`COALESCE(SUM(${sales.grossProfit}::numeric), 0)`,
+      avgMarginPercent: sql<number>`COALESCE(AVG(${sales.profitMarginPercent}::numeric), 0)`,
+      totalUnitsSold: sql<number>`COALESCE(SUM(${sales.quantitySold}), 0)`,
+    })
+    .from(sales)
+    .where(and(...conditions));
+    
+    return {
+      totalRevenue: Math.round(Number(result.totalRevenue) * 100) / 100,
+      totalCost: Math.round(Number(result.totalCost) * 100) / 100,
+      totalGrossProfit: Math.round(Number(result.totalGrossProfit) * 100) / 100,
+      avgMarginPercent: Math.round(Number(result.avgMarginPercent) * 100) / 100,
+      totalUnitsSold: Number(result.totalUnitsSold),
+    };
+  }
+
+  async getSalesTopProducts(storeId: number, sortBy: string = "quantity", limit: number = 10): Promise<TopProduct[]> {
+    const results = await db.select({
+      productId: sales.productId,
+      productName: sales.productName,
+      totalQuantity: sql<number>`SUM(${sales.quantitySold})`,
+      totalRevenue: sql<number>`SUM(${sales.totalRevenue}::numeric)`,
+      totalProfit: sql<number>`SUM(${sales.grossProfit}::numeric)`,
+      marginPercent: sql<number>`AVG(${sales.profitMarginPercent}::numeric)`,
+    })
+    .from(sales)
+    .where(eq(sales.storeId, storeId))
+    .groupBy(sales.productId, sales.productName)
+    .orderBy(sortBy === "profit" ? desc(sql`SUM(${sales.grossProfit}::numeric)`) : desc(sql`SUM(${sales.quantitySold})`))
+    .limit(limit);
+
+    const purchased = await db.select({
+      productId: invoiceItems.productId,
+      totalPurchased: sql<number>`SUM(${invoiceItems.totalBottles})`
+    })
+    .from(invoiceItems)
+    .innerJoin(invoices, eq(invoiceItems.invoiceId, invoices.id))
+    .where(and(eq(invoices.storeId, storeId), sql`${invoiceItems.productId} IS NOT NULL`))
+    .groupBy(invoiceItems.productId);
+    
+    const purchasedMap = new Map(purchased.map(p => [p.productId, Number(p.totalPurchased)]));
+
+    return results.map(r => ({
+      productId: r.productId,
+      productName: r.productName,
+      totalQuantity: Number(r.totalQuantity),
+      totalRevenue: Math.round(Number(r.totalRevenue) * 100) / 100,
+      totalProfit: Math.round(Number(r.totalProfit) * 100) / 100,
+      marginPercent: Math.round(Number(r.marginPercent) * 100) / 100,
+      sellThroughRate: purchasedMap.get(r.productId) ? Math.round((Number(r.totalQuantity) / purchasedMap.get(r.productId)!) * 10000) / 100 : 0,
+    }));
+  }
+
+  async getSalesMarginProducts(storeId: number, type: "low" | "high"): Promise<TopProduct[]> {
+    const threshold = type === "low" ? 15 : 40;
+    const comparison = type === "low" ? sql`AVG(${sales.profitMarginPercent}::numeric) < ${threshold}` : sql`AVG(${sales.profitMarginPercent}::numeric) > ${threshold}`;
+    
+    const results = await db.select({
+      productId: sales.productId,
+      productName: sales.productName,
+      totalQuantity: sql<number>`SUM(${sales.quantitySold})`,
+      totalRevenue: sql<number>`SUM(${sales.totalRevenue}::numeric)`,
+      totalProfit: sql<number>`SUM(${sales.grossProfit}::numeric)`,
+      marginPercent: sql<number>`AVG(${sales.profitMarginPercent}::numeric)`,
+    })
+    .from(sales)
+    .where(eq(sales.storeId, storeId))
+    .groupBy(sales.productId, sales.productName)
+    .having(comparison)
+    .orderBy(type === "low" ? asc(sql`AVG(${sales.profitMarginPercent}::numeric)`) : desc(sql`AVG(${sales.profitMarginPercent}::numeric)`));
+
+    return results.map(r => ({
+      productId: r.productId,
+      productName: r.productName,
+      totalQuantity: Number(r.totalQuantity),
+      totalRevenue: Math.round(Number(r.totalRevenue) * 100) / 100,
+      totalProfit: Math.round(Number(r.totalProfit) * 100) / 100,
+      marginPercent: Math.round(Number(r.marginPercent) * 100) / 100,
+      sellThroughRate: 0,
+    }));
+  }
+
+  async getSalesTimeSeries(storeId: number, groupBy: string = "daily", filters?: any): Promise<any[]> {
+    const conditions = [eq(sales.storeId, storeId)];
+    if (filters?.startDate) conditions.push(gte(sales.saleDate, filters.startDate));
+    if (filters?.endDate) conditions.push(sql`${sales.saleDate} <= ${filters.endDate}`);
+
+    let dateExpr;
+    if (groupBy === "weekly") {
+      dateExpr = sql`DATE_TRUNC('week', ${sales.saleDate}::timestamp)::date`;
+    } else if (groupBy === "monthly") {
+      dateExpr = sql`DATE_TRUNC('month', ${sales.saleDate}::timestamp)::date`;
+    } else {
+      dateExpr = sales.saleDate;
+    }
+
+    const results = await db.select({
+      period: dateExpr,
+      revenue: sql<number>`SUM(${sales.totalRevenue}::numeric)`,
+      cost: sql<number>`SUM(${sales.totalCost}::numeric)`,
+      profit: sql<number>`SUM(${sales.grossProfit}::numeric)`,
+      units: sql<number>`SUM(${sales.quantitySold})`,
+    })
+    .from(sales)
+    .where(and(...conditions))
+    .groupBy(dateExpr)
+    .orderBy(asc(dateExpr));
+
+    return results.map(r => ({
+      period: r.period,
+      revenue: Math.round(Number(r.revenue) * 100) / 100,
+      cost: Math.round(Number(r.cost) * 100) / 100,
+      profit: Math.round(Number(r.profit) * 100) / 100,
+      units: Number(r.units),
+    }));
   }
 }
 export const storage = new DatabaseStorage();

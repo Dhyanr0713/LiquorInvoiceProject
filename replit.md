@@ -64,7 +64,13 @@ All API routes are prefixed with `/api/` and defined in `shared/routes.ts`. Key 
 - `/api/stores` — CRUD for stores
 - `/api/invoices` — Invoice upload (multipart), listing, detail
 - `/api/invoices/manual` — Manual inventory insertion (creates invoice + items)
-- `/api/sales` — Sales history CSV upload
+- `/api/sales` — Sales recording, listing, summary, analytics, time series, CSV export
+- `/api/sales/list` — Filtered sales listing
+- `/api/sales/summary` — Revenue, cost, profit, margin, units sold aggregates
+- `/api/sales/top-products` — Top products by quantity or profit
+- `/api/sales/margin-products` — Low (<15%) and high (>40%) margin products
+- `/api/sales/time-series` — Daily/weekly/monthly revenue breakdown
+- `/api/sales/export` — CSV export with filters
 - `/api/dashboard/*` — Stats, dead stock, reorder alerts, pricing intelligence, shrinkage summary
 - `/api/floor-plans` — Floor plan CRUD with zone labeling
 - `/api/shrinkage` — Inventory shrinkage event logging
@@ -76,6 +82,8 @@ All API routes are prefixed with `/api/` and defined in `shared/routes.ts`. Key 
 2. **AI-powered invoice processing**: Invoice images are uploaded and processed (OCR + extraction) using OpenAI's vision capabilities via Replit AI Integrations.
 3. **Type-safe API contract**: Route definitions in `shared/routes.ts` with Zod schemas ensure type safety across client and server.
 4. **Replit Auth**: Authentication uses Replit's OpenID Connect flow — no custom email/password auth is implemented despite the product spec mentioning it. The auth tables (users, sessions) are mandatory and must not be dropped.
+5. **Sales system**: Individual sales are stored in the `sales` table with auto-calculated fields (revenue, cost, profit, margin). On sale creation, `salesHistory` is also updated (daily aggregates) so existing inventory calculations continue working seamlessly. Dead stock uses 60/90 day no-sale criteria.
+6. **AI Assistant**: Uses OpenAI function calling with 10 tools covering inventory, dead stock, spending, shrinkage, and sales data (summary, top products, margins, time series).
 
 ### Build & Development
 - `npm run dev` — Starts dev server with Vite HMR middleware

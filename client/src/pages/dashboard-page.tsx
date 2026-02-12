@@ -1,12 +1,13 @@
 import { useDashboardStats, useReorderAlerts } from "@/hooks/use-dashboard";
 import { useStoreContext } from "@/hooks/use-store-context";
 import { Link } from "wouter";
-import { ArrowUpRight, AlertTriangle, PackageCheck, Receipt, Loader2, ArrowRight, TrendingUp, ShieldCheck, DollarSign, Trash2, ClipboardEdit } from "lucide-react";
+import { ArrowUpRight, AlertTriangle, PackageCheck, Receipt, Loader2, ArrowRight, TrendingUp, ShieldCheck, DollarSign, Trash2, ClipboardEdit, ShoppingCart } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { motion } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
+import type { SalesSummary } from "@shared/schema";
 
 function cn(...inputs: any[]) {
   return inputs.filter(Boolean).join(" ");
@@ -20,6 +21,11 @@ export default function DashboardPage() {
   const { data: spendData } = useQuery<any[]>({
     queryKey: ["/api/dashboard/spend", { storeId: activeStoreId }],
     enabled: !!activeStoreId
+  });
+
+  const { data: salesSummary } = useQuery<SalesSummary>({
+    queryKey: [`/api/sales/summary?storeId=${activeStoreId}`],
+    enabled: !!activeStoreId,
   });
 
   const isLoading = statsLoading || alertsLoading;
@@ -82,6 +88,16 @@ export default function DashboardPage() {
       bg: "bg-indigo-50",
       borderColor: "#4f46e5",
       link: "/pricing"
+    },
+    {
+      title: "Sales Revenue",
+      value: `$${(salesSummary?.totalRevenue || 0).toLocaleString()}`,
+      description: `${(salesSummary?.totalUnitsSold || 0)} units sold`,
+      icon: ShoppingCart,
+      color: "text-purple-600",
+      bg: "bg-purple-50",
+      borderColor: "#7c3aed",
+      link: "/sales"
     },
     {
       title: "Manual Entries (30d)",
@@ -246,9 +262,9 @@ export default function DashboardPage() {
               </Button>
             </Link>
             <Link href="/sales">
-              <Button variant="outline" className="h-24 flex-col gap-2 w-full" data-testid="button-quick-upload-sales">
-                <ArrowUpRight className="w-6 h-6 text-primary" />
-                <span>Upload Sales</span>
+              <Button variant="outline" className="h-24 flex-col gap-2 w-full" data-testid="button-quick-record-sale">
+                <ShoppingCart className="w-6 h-6 text-primary" />
+                <span>Record Sale</span>
               </Button>
             </Link>
             <Link href="/chat">

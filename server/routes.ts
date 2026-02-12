@@ -221,6 +221,60 @@ export async function registerRoutes(
     res.json(await storage.getShrinkageSummary(Number(req.query.storeId), Number(req.query.days || 30)));
   });
 
+  // === SALES ===
+  app.post("/api/sales", isAuthenticated, async (req: any, res) => {
+    try {
+      const { storeId, productId, quantitySold, salePrice, saleDate, paymentMethod } = req.body;
+      if (!storeId || !productId || !quantitySold || !salePrice || !saleDate || !paymentMethod) {
+        return res.status(400).json({ message: "Missing required fields" });
+      }
+      if (!["Cash", "Card", "Online", "Other"].includes(paymentMethod)) {
+        return res.status(400).json({ message: "Invalid payment method" });
+      }
+      const sale = await storage.createSale(req.body);
+      res.status(201).json(sale);
+    } catch (err: any) {
+      res.status(400).json({ message: err?.message || "Failed to record sale" });
+    }
+  });
+
+  app.get("/api/sales/list", isAuthenticated, async (req: any, res) => {
+    const { storeId, startDate, endDate, productId, paymentMethod, customerId, search } = req.query;
+    res.json(await storage.getSales(Number(storeId), { startDate, endDate, productId, paymentMethod, customerId, search }));
+  });
+
+  app.get("/api/sales/summary", isAuthenticated, async (req: any, res) => {
+    const { storeId, startDate, endDate, productId, paymentMethod, customerId } = req.query;
+    res.json(await storage.getSalesSummary(Number(storeId), { startDate, endDate, productId, paymentMethod, customerId }));
+  });
+
+  app.get("/api/sales/top-products", isAuthenticated, async (req: any, res) => {
+    const { storeId, sortBy, limit } = req.query;
+    res.json(await storage.getSalesTopProducts(Number(storeId), (sortBy as string) || "quantity", Number(limit || 10)));
+  });
+
+  app.get("/api/sales/margin-products", isAuthenticated, async (req: any, res) => {
+    const { storeId, type } = req.query;
+    res.json(await storage.getSalesMarginProducts(Number(storeId), (type as "low" | "high") || "low"));
+  });
+
+  app.get("/api/sales/time-series", isAuthenticated, async (req: any, res) => {
+    const { storeId, groupBy, startDate, endDate } = req.query;
+    res.json(await storage.getSalesTimeSeries(Number(storeId), (groupBy as string) || "daily", { startDate, endDate }));
+  });
+
+  app.get("/api/sales/export", isAuthenticated, async (req: any, res) => {
+    const { storeId, startDate, endDate, productId, paymentMethod, customerId } = req.query;
+    const salesData = await storage.getSales(Number(storeId), { startDate, endDate, productId, paymentMethod, customerId });
+    const header = "Sale ID,Date,Customer,Product,Quantity,Cost Price,Sale Price,Total Revenue,Total Cost,Gross Profit,Margin %,Payment Method,Invoice Number,Notes\n";
+    const rows = salesData.map(s => 
+      `${s.id},${s.saleDate},${s.customerId || ''},${s.productName},${s.quantitySold},${s.costPrice},${s.salePrice},${s.totalRevenue},${s.totalCost},${s.grossProfit},${s.profitMarginPercent},${s.paymentMethod},${s.invoiceNumber || ''},${(s.notes || '').replace(/,/g, ';')}`
+    ).join("\n");
+    res.setHeader("Content-Type", "text/csv");
+    res.setHeader("Content-Disposition", "attachment; filename=sales_export.csv");
+    res.send(header + rows);
+  });
+
   app.post("/api/chat/ask", isAuthenticated, async (req: any, res) => {
     const { storeId, message, history } = req.body;
     const tools = [
@@ -229,13 +283,17 @@ export async function registerRoutes(
         { type: "function", function: { name: "get_distributor_spend", description: "Get distributor spend intelligence", parameters: { type: "object", properties: {} } } },
         { type: "function", function: { name: "get_stop_order_flags", description: "Get products flagged for elimination", parameters: { type: "object", properties: {} } } },
         { type: "function", function: { name: "get_shrinkage_summary", description: "Get shrinkage summary (7, 30, or 90 days)", parameters: { type: "object", properties: { days: { type: "number" } } } } },
-        { type: "function", function: { name: "get_manual_inventory_entries", description: "Get manual inventory entries", parameters: { type: "object", properties: { days: { type: "number" } } } } }
+        { type: "function", function: { name: "get_manual_inventory_entries", description: "Get manual inventory entries", parameters: { type: "object", properties: { days: { type: "number" } } } } },
+        { type: "function", function: { name: "get_sales_summary", description: "Get sales summary with total revenue, cost, profit, margin, units sold", parameters: { type: "object", properties: {} } } },
+        { type: "function", function: { name: "get_top_selling_products", description: "Get top 10 best selling products by quantity or profit", parameters: { type: "object", properties: { sortBy: { type: "string", enum: ["quantity", "profit"] } } } } },
+        { type: "function", function: { name: "get_margin_products", description: "Get products by margin category", parameters: { type: "object", properties: { type: { type: "string", enum: ["low", "high"] } } } } },
+        { type: "function", function: { name: "get_sales_time_series", description: "Get revenue/profit trends over time", parameters: { type: "object", properties: { groupBy: { type: "string", enum: ["daily", "weekly", "monthly"] } } } } }
     ];
 
     try {
         const response = await (openai as any).chat.completions.create({
             model: "gpt-5.2",
-            messages: [{ role: "system", content: "You are a helpful assistant." }, ...(history || []), { role: "user", content: message }],
+            messages: [{ role: "system", content: "You are an AI assistant for StockKeeper, a liquor store inventory management system. You help store owners understand their inventory, sales performance, margins, dead stock, and spending. Use the available tools to answer questions with real data. Be concise and actionable." }, ...(history || []), { role: "user", content: message }],
             tools: tools as any
         });
 
@@ -251,6 +309,10 @@ export async function registerRoutes(
                 else if (tc.function.name === "get_stop_order_flags") data = await storage.getStopOrderFlags(storeId);
                 else if (tc.function.name === "get_shrinkage_summary") data = await storage.getShrinkageSummary(storeId, tc.function.arguments?.days || 30);
                 else if (tc.function.name === "get_manual_inventory_entries") data = await storage.getManualInventoryEntries(storeId, tc.function.arguments?.days || 30);
+                else if (tc.function.name === "get_sales_summary") data = await storage.getSalesSummary(storeId);
+                else if (tc.function.name === "get_top_selling_products") data = await storage.getSalesTopProducts(storeId, tc.function.arguments?.sortBy || "quantity", 10);
+                else if (tc.function.name === "get_margin_products") data = await storage.getSalesMarginProducts(storeId, tc.function.arguments?.type || "low");
+                else if (tc.function.name === "get_sales_time_series") data = await storage.getSalesTimeSeries(storeId, tc.function.arguments?.groupBy || "daily");
                 const sliceable = Array.isArray(data) ? data.slice(0, 5) : data;
                 toolOutputs.push({ tool_call_id: tc.id, role: "tool", name: tc.function.name, content: JSON.stringify(sliceable || "No data") });
             }

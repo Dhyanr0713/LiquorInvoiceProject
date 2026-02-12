@@ -13,7 +13,8 @@ import {
   X,
   TrendingUp,
   Map,
-  Trash2
+  Trash2,
+  ShoppingCart
 } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
@@ -30,6 +31,7 @@ export default function LayoutShell({ children }: { children: React.ReactNode })
     { href: "/invoices", label: "Invoices", icon: Receipt },
     { href: "/pricing", label: "Pricing Intelligence", icon: TrendingUp },
     { href: "/inventory", label: "Inventory", icon: Package },
+    { href: "/sales", label: "Sales", icon: ShoppingCart },
     { href: "/dead-stock", label: "Dead Stock", icon: AlertTriangle },
     { href: "/floor-plans", label: "Floor Plans", icon: Map },
     { href: "/shrinkage", label: "Shrinkage", icon: Trash2 },
