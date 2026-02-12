@@ -1,0 +1,130 @@
+Fix and optimize the existing system.
+Do NOT create a new app.
+Modify the current Invoice, Dashboard, and Inventory logic so everything works dynamically and remains under ONE central Invoice section.
+
+====================================================
+1. KEEP ALL INVOICES UNDER ONE CENTRAL SECTION
+====================================================
+
+All invoices (Paid and Unpaid) must remain inside ONE main "Invoices" section.
+
+Do NOT move invoices to separate pages.
+Instead:
+
+- Keep one master Invoice list.
+- Use a status column (Paid / Unpaid).
+- Add filters to toggle:
+    - All
+    - Paid
+    - Unpaid
+
+Invoices must not disappear from the central list.
+Only their status should change.
+
+====================================================
+2. FIX DASHBOARD COUNTER (CRITICAL BUG)
+====================================================
+
+The Invoice dashboard number is not updating when new invoices are created.
+
+Fix this so:
+
+- "Unpaid Invoices: X" dynamically reflects
+  COUNT(invoices WHERE status = 'Unpaid').
+
+This must auto-update when:
+- New invoice is created
+- Invoice is edited
+- Invoice is marked Paid
+- Invoice is reverted to Unpaid
+- Invoice is deleted
+
+This must use real-time database queries, not static values.
+
+Also update:
+- Total Outstanding Amount
+- Total Paid This Month
+
+All values must refresh instantly without manual reload.
+
+====================================================
+3. FIX INVENTORY NOT UPDATING AFTER PAYMENT
+====================================================
+
+When an invoice is marked as "Paid":
+
+Immediately:
+
+- Insert ALL extracted line items into the Inventory table.
+- For each line item:
+    - Product Name
+    - SKU
+    - Bottle Size
+    - Case Quantity
+    - Bottles per Case
+    - Total Bottles
+    - Cost per Unit
+    - Total Cost
+    - Vendor Name
+    - Invoice Number
+    - Invoice Date
+
+If product already exists:
+    - Increase stock quantity.
+    - Recalculate weighted average cost.
+
+If product does NOT exist:
+    - Create new inventory item.
+    - Populate all extracted fields.
+
+====================================================
+4. N/A HANDLING RULE (REQUIRED)
+====================================================
+
+If any extracted field is missing:
+
+- Insert "N/A" in the Inventory table display.
+- Do NOT leave blank values in frontend.
+- Database may store NULL, but UI must show "N/A".
+- "N/A" must not break calculations.
+- Allow manual editing later.
+
+This applies to:
+- SKU
+- Bottle size
+- Bottles per case
+- Payment terms
+- Any missing data
+
+====================================================
+5. SYSTEM INTEGRITY RULES
+====================================================
+
+- Inventory must update only when invoice status = Paid.
+- If status changes back to Unpaid:
+    - Remove the previously inserted inventory quantities.
+- Prevent duplicate inventory insertion if Paid button is clicked multiple times.
+- Maintain relational integrity.
+- Log payment status changes.
+
+====================================================
+6. PERFORMANCE + FLOW REQUIREMENTS
+====================================================
+
+Ensure:
+
+Invoice Created
+    → Dashboard counter updates
+
+Invoice Paid
+    → Inventory updated
+    → Cost recalculated
+    → Dashboard updated
+
+Invoice Reverted
+    → Inventory reversed
+    → Dashboard updated
+
+All updates must be automatic and real-time.
+No manual refresh required.
+No duplicate entries allowed.
