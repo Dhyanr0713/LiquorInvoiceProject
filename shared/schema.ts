@@ -98,6 +98,8 @@ export const invoices = pgTable("invoices", {
   totalAmount: numeric("total_amount").notNull(),
   rawOcrText: text("raw_ocr_text"),
   processingStatus: text("processing_status").default("pending"), // pending, processed, review_required
+  manualEntry: boolean("manual_entry").default(false),
+  notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -113,51 +115,47 @@ export const invoicesRelations = relations(invoices, ({ one, many }) => ({
   items: many(invoiceItems),
 }));
 
-// === INVOICE ITEMS ===
-export const invoiceItems = pgTable("invoice_items", {
+// === FLOOR PLANS ===
+export const floorPlans = pgTable("floor_plans", {
   id: serial("id").primaryKey(),
-  invoiceId: integer("invoice_id").notNull().references(() => invoices.id),
-  productId: integer("product_id").references(() => products.id), // Nullable if unmapped
-  rawLine: text("raw_line"), // For reference/review
-  cases: integer("cases").notNull(),
-  bottlesPerCase: integer("bottles_per_case").notNull(),
-  totalBottles: integer("total_bottles").notNull(),
-  costPerCase: numeric("cost_per_case").notNull(),
-  costPerBottle: numeric("cost_per_bottle").notNull(),
-  isDiscrepancy: boolean("is_discrepancy").default(false),
-  discrepancyNote: text("discrepancy_note"),
+  storeId: integer("store_id").notNull().references(() => stores.id),
+  name: text("name").notNull(),
+  fileUrl: text("file_url").notNull(),
+  mimeType: text("mime_type").notNull(),
+  zones: text("zones").array(), // Optional text-based zone labels
+  createdAt: timestamp("created_at").defaultNow(),
 });
 
-export const invoiceItemsRelations = relations(invoiceItems, ({ one }) => ({
-  invoice: one(invoices, {
-    fields: [invoiceItems.invoiceId],
-    references: [invoices.id],
-  }),
-  product: one(products, {
-    fields: [invoiceItems.productId],
-    references: [products.id],
+export const floorPlansRelations = relations(floorPlans, ({ one }) => ({
+  store: one(stores, {
+    fields: [floorPlans.storeId],
+    references: [stores.id],
   }),
 }));
 
-// === SALES HISTORY ===
-export const salesHistory = pgTable("sales_history", {
+// === INVENTORY SHRINKAGE ===
+export const inventoryShrinkage = pgTable("inventory_shrinkage", {
   id: serial("id").primaryKey(),
   storeId: integer("store_id").notNull().references(() => stores.id),
   productId: integer("product_id").notNull().references(() => products.id),
+  bottlesLost: integer("bottles_lost").notNull(),
+  reason: text("reason").notNull(), // spill, breakage, theft, adjustment
   date: date("date").notNull(),
-  bottlesSold: integer("bottles_sold").notNull(),
+  floorPlanZone: text("floor_plan_zone"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow(),
 });
 
-// === INVENTORY SNAPSHOTS ===
-export const inventorySnapshots = pgTable("inventory_snapshots", {
-  id: serial("id").primaryKey(),
-  storeId: integer("store_id").notNull().references(() => stores.id),
-  productId: integer("product_id").notNull().references(() => products.id),
-  date: date("date").notNull(),
-  bottlesOnHand: integer("bottles_on_hand").notNull(),
-  inventoryValue: numeric("inventory_value").notNull(),
-  avgCostPerBottle: numeric("avg_cost_per_bottle").notNull(),
-});
+export const inventoryShrinkageRelations = relations(inventoryShrinkage, ({ one }) => ({
+  store: one(stores, {
+    fields: [inventoryShrinkage.storeId],
+    references: [stores.id],
+  }),
+  product: one(products, {
+    fields: [inventoryShrinkage.productId],
+    references: [products.id],
+  }),
+}));
 
 // === SCHEMAS ===
 export const insertStoreSchema = createInsertSchema(stores).omit({ id: true, createdAt: true });
@@ -165,6 +163,8 @@ export const insertDistributorSchema = createInsertSchema(distributors).omit({ i
 export const insertProductSchema = createInsertSchema(products).omit({ id: true, createdAt: true });
 export const insertInvoiceSchema = createInsertSchema(invoices).omit({ id: true, createdAt: true, processingStatus: true });
 export const insertSalesHistorySchema = createInsertSchema(salesHistory).omit({ id: true });
+export const insertFloorPlanSchema = createInsertSchema(floorPlans).omit({ id: true, createdAt: true });
+export const insertShrinkageSchema = createInsertSchema(inventoryShrinkage).omit({ id: true, createdAt: true });
 
 // === TYPES ===
 export type Store = typeof stores.$inferSelect;
@@ -181,6 +181,10 @@ export type InventorySnapshot = typeof inventorySnapshots.$inferSelect;
 export type SalesHistory = typeof salesHistory.$inferSelect;
 export type InsertSalesHistory = typeof salesHistory.$inferInsert;
 export type ProductAlias = typeof productAliases.$inferSelect;
+export type FloorPlan = typeof floorPlans.$inferSelect;
+export type InsertFloorPlan = typeof floorPlans.$inferInsert;
+export type InventoryShrinkage = typeof inventoryShrinkage.$inferSelect;
+export type InsertInventoryShrinkage = typeof inventoryShrinkage.$inferInsert;
 
 // Special Types
 export type DeadStockReport = {

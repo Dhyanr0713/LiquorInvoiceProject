@@ -108,13 +108,35 @@ export async function registerRoutes(
     res.json(await storage.getPriceComparison(Number(req.params.id)));
   });
 
+  app.get("/api/floor-plans", isAuthenticated, async (req: any, res) => {
+    res.json(await storage.getFloorPlans(Number(req.query.storeId)));
+  });
+
+  app.post("/api/floor-plans", isAuthenticated, async (req: any, res) => {
+    res.status(201).json(await storage.createFloorPlan(req.body));
+  });
+
+  app.get("/api/shrinkage", isAuthenticated, async (req: any, res) => {
+    res.json(await storage.getShrinkage(Number(req.query.storeId)));
+  });
+
+  app.post("/api/shrinkage", isAuthenticated, async (req: any, res) => {
+    res.status(201).json(await storage.createShrinkage(req.body));
+  });
+
+  app.get("/api/dashboard/shrinkage-summary", isAuthenticated, async (req: any, res) => {
+    res.json(await storage.getShrinkageSummary(Number(req.query.storeId), Number(req.query.days || 30)));
+  });
+
   app.post("/api/chat/ask", isAuthenticated, async (req: any, res) => {
     const { storeId, message, history } = req.body;
     const tools = [
         { type: "function", function: { name: "get_current_inventory", description: "Get inventory snapshot", parameters: { type: "object", properties: {} } } },
         { type: "function", function: { name: "get_dead_stock", description: "Get dead stock", parameters: { type: "object", properties: { days: { type: "number" } } } } },
         { type: "function", function: { name: "get_distributor_spend", description: "Get distributor spend intelligence", parameters: { type: "object", properties: {} } } },
-        { type: "function", function: { name: "get_stop_order_flags", description: "Get products flagged for elimination", parameters: { type: "object", properties: {} } } }
+        { type: "function", function: { name: "get_stop_order_flags", description: "Get products flagged for elimination", parameters: { type: "object", properties: {} } } },
+        { type: "function", function: { name: "get_shrinkage_summary", description: "Get shrinkage summary (7, 30, or 90 days)", parameters: { type: "object", properties: { days: { type: "number" } } } } },
+        { type: "function", function: { name: "get_manual_inventory_entries", description: "Get manual inventory entries", parameters: { type: "object", properties: { days: { type: "number" } } } } }
     ];
 
     try {
@@ -131,9 +153,11 @@ export async function registerRoutes(
                 const tc = toolCall as any;
                 let data;
                 if (tc.function.name === "get_current_inventory") data = await storage.getCurrentInventory(storeId);
-                else if (tc.function.name === "get_dead_stock") data = await storage.getDeadStock(storeId, 60);
+                else if (tc.function.name === "get_dead_stock") data = await storage.getDeadStock(storeId, tc.function.arguments?.days || 60);
                 else if (tc.function.name === "get_distributor_spend") data = await storage.getDistributorSpend(storeId);
                 else if (tc.function.name === "get_stop_order_flags") data = await storage.getStopOrderFlags(storeId);
+                else if (tc.function.name === "get_shrinkage_summary") data = await storage.getShrinkageSummary(storeId, tc.function.arguments?.days || 30);
+                else if (tc.function.name === "get_manual_inventory_entries") data = await storage.getManualInventoryEntries(storeId, tc.function.arguments?.days || 30);
                 toolOutputs.push({ tool_call_id: tc.id, role: "tool", name: tc.function.name, content: JSON.stringify(data?.slice(0, 5) || "No data") });
             }
             const final = await (openai as any).chat.completions.create({

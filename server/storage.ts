@@ -1,12 +1,14 @@
 import { db } from "./db";
 import { 
   stores, distributors, products, productAliases, invoices, invoiceItems, salesHistory, inventorySnapshots,
+  floorPlans, inventoryShrinkage,
   type Store, type Product, type Invoice, type InvoiceItem, type Distributor, type InventorySnapshot, type SalesHistory, type ProductAlias,
+  type FloorPlan, type InventoryShrinkage as Shrinkage,
   type DeadStockReport, type ReorderAlert, type PricingIntelligence, type CurrentInventoryItem,
   type DistributorSpend, type StopOrderFlag, type PriceComparison,
   type InsertStore, type InsertProduct, type InsertInvoice, type InsertInvoiceItem, type InsertDistributor, type InsertSalesHistory
 } from "@shared/schema";
-import { eq, desc, and, sql, sum } from "drizzle-orm";
+import { eq, desc, and, sql, sum, lt, gte } from "drizzle-orm";
 
 export interface IStorage {
   getStores(ownerId: string): Promise<Store[]>;
@@ -27,6 +29,14 @@ export interface IStorage {
   getDistributorSpend(storeId: number): Promise<DistributorSpend[]>;
   getStopOrderFlags(storeId: number): Promise<StopOrderFlag[]>;
   getPriceComparison(productId: number): Promise<PriceComparison[]>;
+  
+  // New Methods
+  getFloorPlans(storeId: number): Promise<FloorPlan[]>;
+  createFloorPlan(plan: any): Promise<FloorPlan>;
+  getShrinkage(storeId: number): Promise<Shrinkage[]>;
+  createShrinkage(shrinkage: any): Promise<Shrinkage>;
+  getShrinkageSummary(storeId: number, days: number): Promise<any>;
+  getManualInventoryEntries(storeId: number, days: number): Promise<any[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -66,16 +76,24 @@ export class DatabaseStorage implements IStorage {
     const rec = await db.select({ productId: invoiceItems.productId, total: sum(invoiceItems.totalBottles).mapWith(Number), lastDate: sql<string>`MAX(${invoices.invoiceDate})`, lastDist: sql<string>`MAX(${distributors.name})`, avgCost: sql<number>`AVG(${invoiceItems.costPerBottle})` })
       .from(invoiceItems).innerJoin(invoices, eq(invoiceItems.invoiceId, invoices.id)).innerJoin(distributors, eq(invoices.distributorId, distributors.id))
       .where(and(eq(invoices.storeId, storeId), sql`${invoiceItems.productId} IS NOT NULL`)).groupBy(invoiceItems.productId);
+    
     const sold = await db.select({ productId: salesHistory.productId, total: sum(salesHistory.bottlesSold).mapWith(Number), lastDate: sql<string>`MAX(${salesHistory.date})` })
       .from(salesHistory).where(eq(salesHistory.storeId, storeId)).groupBy(salesHistory.productId);
+    
+    const shrunk = await db.select({ productId: inventoryShrinkage.productId, total: sum(inventoryShrinkage.bottlesLost).mapWith(Number) })
+      .from(inventoryShrinkage).where(eq(inventoryShrinkage.storeId, storeId)).groupBy(inventoryShrinkage.productId);
+
     const prods = await db.select().from(products).where(eq(products.storeId, storeId));
     const soldMap = new Map(sold.map(s => [s.productId, s]));
+    const shrunkMap = new Map(shrunk.map(s => [s.productId, s]));
     const prodMap = new Map(prods.map(p => [p.id, p]));
+    
     return rec.map(r => {
       const p = prodMap.get(r.productId!);
       if (!p) return null;
       const s = soldMap.get(r.productId!);
-      const onHand = Math.max(0, r.total - (s?.total || 0));
+      const h = shrunkMap.get(r.productId!);
+      const onHand = Math.max(0, r.total - (s?.total || 0) - (h?.total || 0));
       const lastSale = s?.lastDate ? new Date(s.lastDate) : new Date(0);
       return {
         productId: r.productId!, productName: p.canonicalName, brand: p.brand, sizeMl: p.sizeMl, category: p.category,
@@ -95,13 +113,34 @@ export class DatabaseStorage implements IStorage {
   async getDashboardStats(storeId: number) {
     const inv = await this.getCurrentInventory(storeId);
     const stopOrders = await this.getStopOrderFlags(storeId);
+    
+    const thirtyDaysAgo = new Date();
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+    const manualEntries = await this.getManualInventoryEntries(storeId, 30);
+    const shrinkageSummary = await this.getShrinkageSummary(storeId, 30);
+    
+    const highestShrinkage = await db.select({
+      productId: inventoryShrinkage.productId,
+      productName: products.canonicalName,
+      totalLost: sum(inventoryShrinkage.bottlesLost).mapWith(Number)
+    })
+    .from(inventoryShrinkage)
+    .innerJoin(products, eq(inventoryShrinkage.productId, products.id))
+    .where(eq(inventoryShrinkage.storeId, storeId))
+    .groupBy(inventoryShrinkage.productId, products.canonicalName)
+    .orderBy(desc(sql`SUM(${inventoryShrinkage.bottlesLost})`))
+    .limit(1);
+
     return { 
       deadStockValue: inv.reduce((a, b) => a + b.inventoryValue, 0), 
       reorderCount: 0, 
       recentInvoices: 0, 
       totalMargin: 0,
       stopOrderCount: stopOrders.length,
-      bottomEfficiency: stopOrders.slice(0, 3)
+      bottomEfficiency: stopOrders.slice(0, 3),
+      manualEntriesCount: manualEntries.length,
+      shrinkageLoss: shrinkageSummary.totalValue,
+      highestShrinkageProduct: highestShrinkage[0]?.productName || "None"
     };
   }
 
@@ -128,7 +167,6 @@ export class DatabaseStorage implements IStorage {
 
   async getStopOrderFlags(storeId: number): Promise<StopOrderFlag[]> {
     const inventory = await this.getCurrentInventory(storeId);
-    // Logic: Bottom 10% efficiency or high holding cost
     return inventory
       .filter(i => i.bottlesOnHand > 0 && i.daysSinceLastSale > 30)
       .sort((a, b) => b.inventoryValue - a.inventoryValue)
@@ -153,9 +191,7 @@ export class DatabaseStorage implements IStorage {
     .where(eq(invoiceItems.productId, productId));
 
     if (!items.length) return [];
-
     const minCost = Math.min(...items.map(i => Number(i.cost)));
-
     return items.map(i => ({
       productId,
       distributorId: i.distributorId,
@@ -165,5 +201,48 @@ export class DatabaseStorage implements IStorage {
       priceDifferencePercent: minCost > 0 ? ((Number(i.cost) - minCost) / minCost) * 100 : 0
     }));
   }
+
+  async getFloorPlans(storeId: number) {
+    return db.select().from(floorPlans).where(eq(floorPlans.storeId, storeId));
+  }
+  async createFloorPlan(plan: any) {
+    const [fp] = await db.insert(floorPlans).values(plan).returning();
+    return fp;
+  }
+  async getShrinkage(storeId: number) {
+    return db.select().from(inventoryShrinkage).where(eq(inventoryShrinkage.storeId, storeId)).orderBy(desc(inventoryShrinkage.date));
+  }
+  async createShrinkage(shrinkage: any) {
+    const [s] = await db.insert(inventoryShrinkage).values(shrinkage).returning();
+    return s;
+  }
+  async getShrinkageSummary(storeId: number, days: number) {
+    const dateLimit = new Date();
+    dateLimit.setDate(dateLimit.getDate() - days);
+    const results = await db.select({
+      totalLost: sum(inventoryShrinkage.bottlesLost).mapWith(Number),
+      totalValue: sql<number>`SUM(${inventoryShrinkage.bottlesLost} * ${invoiceItems.costPerBottle})`
+    })
+    .from(inventoryShrinkage)
+    .innerJoin(invoiceItems, eq(inventoryShrinkage.productId, invoiceItems.productId))
+    .where(and(eq(inventoryShrinkage.storeId, storeId), gte(inventoryShrinkage.date, dateLimit.toISOString().split('T')[0])));
+    
+    return {
+      totalLost: results[0]?.totalLost || 0,
+      totalValue: results[0]?.totalValue || 0
+    };
+  }
+  async getManualInventoryEntries(storeId: number, days: number) {
+    const dateLimit = new Date();
+    dateLimit.setDate(dateLimit.getDate() - days);
+    return db.select()
+      .from(invoices)
+      .where(and(
+        eq(invoices.storeId, storeId),
+        eq(invoices.manualEntry, true),
+        gte(invoices.invoiceDate, dateLimit.toISOString().split('T')[0])
+      ));
+  }
 }
+export const storage = new DatabaseStorage();
 export const storage = new DatabaseStorage();
