@@ -17,6 +17,8 @@ import InventoryPage from "@/pages/inventory-page";
 import DeadStockPage from "@/pages/dead-stock-page";
 import ChatPage from "@/pages/chat-page";
 import SalesPage from "@/pages/sales-page";
+import FloorPlansPage from "@/pages/floor-plans-page";
+import ShrinkagePage from "@/pages/shrinkage-page";
 import NotFound from "@/pages/not-found";
 
 // Protected Route Wrapper
@@ -58,6 +60,8 @@ function Router() {
       <Route path="/dead-stock" component={() => <ProtectedRoute component={DeadStockPage} />} />
       <Route path="/chat" component={() => <ProtectedRoute component={ChatPage} />} />
       <Route path="/sales" component={() => <ProtectedRoute component={SalesPage} />} />
+      <Route path="/floor-plans" component={() => <ProtectedRoute component={FloorPlansPage} />} />
+      <Route path="/shrinkage" component={() => <ProtectedRoute component={ShrinkagePage} />} />
       <Route component={NotFound} />
     </Switch>
   );

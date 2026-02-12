@@ -75,6 +75,65 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/products", isAuthenticated, async (req: any, res) => {
+    res.json(await storage.getProducts(Number(req.query.storeId), req.query.search as string | undefined));
+  });
+
+  app.post("/api/products", isAuthenticated, async (req: any, res) => {
+    try {
+      const product = await storage.createProduct(req.body);
+      res.status(201).json(product);
+    } catch (err) {
+      res.status(400).json({ message: "Failed to create product" });
+    }
+  });
+
+  app.get("/api/distributors", isAuthenticated, async (req: any, res) => {
+    res.json(await storage.getDistributors(Number(req.query.storeId)));
+  });
+
+  app.post("/api/distributors", isAuthenticated, async (req: any, res) => {
+    try {
+      const dist = await storage.createDistributor(req.body);
+      res.status(201).json(dist);
+    } catch (err) {
+      res.status(400).json({ message: "Failed to create distributor" });
+    }
+  });
+
+  app.get("/api/invoices", isAuthenticated, async (req: any, res) => {
+    res.json(await storage.getInvoices(Number(req.query.storeId)));
+  });
+
+  app.post("/api/invoices/manual", isAuthenticated, async (req: any, res) => {
+    try {
+      const { items, ...invoiceData } = req.body;
+      if (!invoiceData.storeId || !invoiceData.distributorId || !invoiceData.invoiceDate || !items?.length) {
+        return res.status(400).json({ message: "Missing required fields: storeId, distributorId, invoiceDate, items" });
+      }
+      const invoice = await storage.createInvoice({
+        storeId: Number(invoiceData.storeId),
+        distributorId: Number(invoiceData.distributorId),
+        invoiceDate: invoiceData.invoiceDate,
+        totalAmount: String(invoiceData.totalAmount || 0),
+        manualEntry: true,
+        notes: invoiceData.notes || null,
+        processingStatus: "processed",
+      }, items.map((item: any) => ({
+        productId: item.productId ? Number(item.productId) : null,
+        rawLine: item.rawLine || null,
+        cases: Number(item.cases),
+        bottlesPerCase: Number(item.bottlesPerCase),
+        totalBottles: Number(item.totalBottles),
+        costPerCase: String(item.costPerCase),
+        costPerBottle: String(item.costPerBottle),
+      })));
+      res.status(201).json(invoice);
+    } catch (err: any) {
+      res.status(400).json({ message: err?.message || "Failed to create manual invoice" });
+    }
+  });
+
   app.get("/api/dashboard/stats", isAuthenticated, async (req: any, res) => {
     res.json(await storage.getDashboardStats(Number(req.query.storeId)));
   });
@@ -112,7 +171,22 @@ export async function registerRoutes(
   });
 
   app.post("/api/floor-plans", isAuthenticated, async (req: any, res) => {
-    res.status(201).json(await storage.createFloorPlan(req.body));
+    try {
+      const { storeId, name, fileUrl, mimeType, zones } = req.body;
+      if (!storeId || !name || !fileUrl || !mimeType) {
+        return res.status(400).json({ message: "Missing required fields: storeId, name, fileUrl, mimeType" });
+      }
+      const result = await storage.createFloorPlan({
+        storeId: Number(storeId),
+        name,
+        fileUrl,
+        mimeType,
+        zones: zones || null,
+      });
+      res.status(201).json(result);
+    } catch (err: any) {
+      res.status(400).json({ message: err?.message || "Failed to create floor plan" });
+    }
   });
 
   app.get("/api/shrinkage", isAuthenticated, async (req: any, res) => {
@@ -120,7 +194,27 @@ export async function registerRoutes(
   });
 
   app.post("/api/shrinkage", isAuthenticated, async (req: any, res) => {
-    res.status(201).json(await storage.createShrinkage(req.body));
+    try {
+      const { storeId, productId, bottlesLost, reason, date } = req.body;
+      if (!storeId || !productId || !bottlesLost || !reason || !date) {
+        return res.status(400).json({ message: "Missing required fields" });
+      }
+      if (!["spill", "breakage", "theft", "adjustment"].includes(reason)) {
+        return res.status(400).json({ message: "Invalid reason. Must be: spill, breakage, theft, or adjustment" });
+      }
+      const result = await storage.createShrinkage({
+        storeId: Number(storeId),
+        productId: Number(productId),
+        bottlesLost: Number(bottlesLost),
+        reason,
+        date,
+        floorPlanZone: req.body.floorPlanZone || null,
+        notes: req.body.notes || null,
+      });
+      res.status(201).json(result);
+    } catch (err: any) {
+      res.status(400).json({ message: err?.message || "Failed to log shrinkage" });
+    }
   });
 
   app.get("/api/dashboard/shrinkage-summary", isAuthenticated, async (req: any, res) => {

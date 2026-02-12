@@ -219,18 +219,31 @@ export class DatabaseStorage implements IStorage {
   async getShrinkageSummary(storeId: number, days: number) {
     const dateLimit = new Date();
     dateLimit.setDate(dateLimit.getDate() - days);
-    const results = await db.select({
+    
+    const shrinkageByProduct = await db.select({
+      productId: inventoryShrinkage.productId,
       totalLost: sum(inventoryShrinkage.bottlesLost).mapWith(Number),
-      totalValue: sql<number>`SUM(${inventoryShrinkage.bottlesLost} * ${invoiceItems.costPerBottle})`
     })
     .from(inventoryShrinkage)
-    .innerJoin(invoiceItems, eq(inventoryShrinkage.productId, invoiceItems.productId))
-    .where(and(eq(inventoryShrinkage.storeId, storeId), gte(inventoryShrinkage.date, dateLimit.toISOString().split('T')[0])));
+    .where(and(eq(inventoryShrinkage.storeId, storeId), gte(inventoryShrinkage.date, dateLimit.toISOString().split('T')[0])))
+    .groupBy(inventoryShrinkage.productId);
+
+    let totalLost = 0;
+    let totalValue = 0;
     
-    return {
-      totalLost: results[0]?.totalLost || 0,
-      totalValue: results[0]?.totalValue || 0
-    };
+    for (const item of shrinkageByProduct) {
+      totalLost += item.totalLost;
+      const avgCostRow = await db.select({
+        avg: sql<number>`AVG(${invoiceItems.costPerBottle})`
+      })
+      .from(invoiceItems)
+      .where(eq(invoiceItems.productId, item.productId));
+      
+      const avgCost = Number(avgCostRow[0]?.avg || 0);
+      totalValue += item.totalLost * avgCost;
+    }
+    
+    return { totalLost, totalValue: Math.round(totalValue * 100) / 100 };
   }
   async getManualInventoryEntries(storeId: number, days: number) {
     const dateLimit = new Date();

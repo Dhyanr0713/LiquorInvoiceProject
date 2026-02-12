@@ -2,7 +2,7 @@
 
 ## Overview
 
-StockKeeper is an AI-powered inventory management SaaS application designed for independent liquor store owners. It transforms distributor invoices and sales history into actionable inventory insights — helping owners reduce cash tied up in inventory, avoid over-ordering, and catch dead stock early. The app features invoice upload with AI-powered OCR processing, dead stock detection, reorder alerts, pricing/margin intelligence, and a conversational AI assistant for querying inventory data.
+StockKeeper is an AI-powered inventory management SaaS application designed for independent liquor store owners. It transforms distributor invoices and sales history into actionable inventory insights — helping owners reduce cash tied up in inventory, avoid over-ordering, and catch dead stock early. The app features invoice upload with AI-powered OCR processing, dead stock detection, reorder alerts, pricing/margin intelligence, manual inventory insertion, floor plan management with zone labeling, inventory shrinkage tracking, and a conversational AI assistant for querying inventory data.
 
 This is **not** enterprise software. It's designed to be simple, fast, owner-friendly, and low mental effort. It does not replace POS systems, does not use real-time inventory, and does not invent or infer missing data.
 
@@ -55,14 +55,19 @@ Key domain tables:
 - **salesHistory** — POS export data for velocity calculations
 - **inventorySnapshots** — Point-in-time inventory state
 - **conversations** / **messages** — AI chat history
+- **floorPlans** — Store floor plan layouts with zone labeling (URL-based)
+- **inventoryShrinkage** — Inventory loss tracking with reason categorization
 
 ### API Structure
 All API routes are prefixed with `/api/` and defined in `shared/routes.ts`. Key endpoint groups:
 - `/api/auth/*` — Authentication (Replit Auth)
 - `/api/stores` — CRUD for stores
 - `/api/invoices` — Invoice upload (multipart), listing, detail
+- `/api/invoices/manual` — Manual inventory insertion (creates invoice + items)
 - `/api/sales` — Sales history CSV upload
-- `/api/dashboard/*` — Stats, dead stock, reorder alerts, pricing intelligence
+- `/api/dashboard/*` — Stats, dead stock, reorder alerts, pricing intelligence, shrinkage summary
+- `/api/floor-plans` — Floor plan CRUD with zone labeling
+- `/api/shrinkage` — Inventory shrinkage event logging
 - `/api/chat` — AI assistant queries
 - `/api/conversations` — Chat conversation CRUD
 
