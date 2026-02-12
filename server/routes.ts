@@ -5,6 +5,8 @@ import { z } from "zod";
 import { setupAuth, registerAuthRoutes, isAuthenticated } from "./replit_integrations/auth";
 import { openai } from "./replit_integrations/audio/client";
 import multer from "multer";
+import * as pdfParseModule from "pdf-parse";
+const pdfParse = (pdfParseModule as any).default || pdfParseModule;
 
 const upload = multer({ limits: { fileSize: 10 * 1024 * 1024 } });
 
@@ -34,33 +36,88 @@ export async function registerRoutes(
   app.post("/api/invoices/upload", isAuthenticated, upload.single('file'), async (req: any, res) => {
     if (!req.file) return res.status(400).json({ message: "No file uploaded" });
     const storeId = Number(req.body.storeId);
-    const imageBase64 = req.file.buffer.toString('base64');
     
     try {
+        const isPdf = req.file.mimetype === 'application/pdf';
+        let userContent: any[];
+
+        if (isPdf) {
+            const pdfData = await pdfParse(req.file.buffer);
+            const extractedText = pdfData.text;
+            if (!extractedText || extractedText.trim().length === 0) {
+                return res.status(400).json({ message: "Could not extract text from PDF. Try uploading an image instead." });
+            }
+            userContent = [{ type: "text", text: `Here is the text extracted from an invoice PDF. Parse it carefully:\n\n${extractedText}` }];
+        } else {
+            const imageBase64 = req.file.buffer.toString('base64');
+            userContent = [
+                { type: "text", text: "Extract the invoice data from this image." },
+                { type: "image_url", image_url: { url: `data:${req.file.mimetype};base64,${imageBase64}` } }
+            ];
+        }
+
+        const systemPrompt = `You are an invoice data extraction assistant for a liquor store inventory system.
+Extract all data from the invoice and return valid JSON with this exact structure:
+{
+  "distributor_name": "Name of the distributor/vendor",
+  "invoice_date": "YYYY-MM-DD format",
+  "total_amount": number (the invoice total),
+  "items": [
+    {
+      "product_name": "Full product name",
+      "brand": "Brand name or null",
+      "size_ml": number or null (bottle size in ml, e.g. 750),
+      "quantity": number (total bottles/units ordered),
+      "cost_per_bottle": number (price per single unit/bottle)
+    }
+  ]
+}
+
+Important rules:
+- "quantity" is the total number of individual bottles/units, NOT cases
+- "cost_per_bottle" is the price per single bottle/unit
+- If the invoice shows cases, multiply cases x bottles_per_case to get total quantity
+- If the price shown is per case, divide by bottles_per_case to get cost_per_bottle
+- If the invoice lists individual unit prices, use those directly
+- Parse the date into YYYY-MM-DD format
+- Return ONLY valid JSON, no other text`;
+
         const response = await (openai as any).chat.completions.create({
-            model: "gpt-5.2",
+            model: "gpt-5.1",
             messages: [
-                { role: "system", content: "Extract invoice data. JSON structure: {distributor_name, invoice_date, total_amount, items: [{product_name, brand, size_ml, cases, bottles_per_case, cost_per_case, cost_per_bottle}]}" },
-                { role: "user", content: [{ type: "image_url", image_url: { url: `data:${req.file.mimetype};base64,${imageBase64}` } }] }
+                { role: "system", content: systemPrompt },
+                { role: "user", content: userContent }
             ],
             response_format: { type: "json_object" }
         });
 
-        const data = JSON.parse(response.choices[0]?.message?.content || "{}");
-        let distributor = (await storage.getDistributors(storeId)).find(d => d.name === data.distributor_name);
+        const rawContent = response.choices[0]?.message?.content || "{}";
+        const data = JSON.parse(rawContent);
+
+        if (!data.items || !Array.isArray(data.items) || data.items.length === 0) {
+            return res.status(400).json({ message: "Could not extract any items from the invoice. Please try a clearer image." });
+        }
+
+        let distributor = (await storage.getDistributors(storeId)).find(
+            d => d.name.toLowerCase() === (data.distributor_name || "").toLowerCase()
+        );
         if (!distributor) {
-            distributor = await storage.createDistributor({ name: data.distributor_name || "Unknown", storeId });
+            distributor = await storage.createDistributor({ name: data.distributor_name || "Unknown Distributor", storeId });
         }
         
-        const invoiceItemsToAdd = data.items.map((item: any) => ({
-            productId: null,
-            rawLine: item.product_name,
-            cases: item.cases || 0,
-            bottlesPerCase: item.bottles_per_case || 1,
-            totalBottles: (item.cases || 0) * (item.bottles_per_case || 1),
-            costPerCase: item.cost_per_case || 0,
-            costPerBottle: item.cost_per_bottle || 0
-        }));
+        const invoiceItemsToAdd = data.items.map((item: any) => {
+            const qty = item.quantity || item.cases || 0;
+            const costPerBottle = item.cost_per_bottle || 0;
+            return {
+                productId: null,
+                rawLine: item.product_name || "Unknown Item",
+                cases: item.cases || 0,
+                bottlesPerCase: item.bottles_per_case || 1,
+                totalBottles: qty,
+                costPerCase: (item.bottles_per_case || 1) * costPerBottle,
+                costPerBottle: costPerBottle
+            };
+        });
 
         const invoice = await storage.createInvoice({
             storeId,
@@ -70,8 +127,12 @@ export async function registerRoutes(
         }, invoiceItemsToAdd);
 
         res.status(201).json(invoice);
-    } catch (err) {
-        res.status(500).json({ message: "Failed to parse invoice" });
+    } catch (err: any) {
+        console.error("Invoice upload error:", err?.message || err);
+        const msg = err?.message?.includes("model") ? "AI service temporarily unavailable. Please try again." :
+                    err?.message?.includes("JSON") ? "Failed to parse invoice data. Please try a clearer image." :
+                    "Failed to process invoice. Please try again.";
+        res.status(500).json({ message: msg });
     }
   });
 
@@ -102,7 +163,9 @@ export async function registerRoutes(
   });
 
   app.get("/api/invoices", isAuthenticated, async (req: any, res) => {
-    res.json(await storage.getInvoices(Number(req.query.storeId)));
+    const raw = await storage.getInvoices(Number(req.query.storeId));
+    const flat = raw.map((r: any) => ({ ...r.invoice, distributorName: r.distributorName }));
+    res.json(flat);
   });
 
   app.post("/api/invoices/manual", isAuthenticated, async (req: any, res) => {
@@ -292,7 +355,7 @@ export async function registerRoutes(
 
     try {
         const response = await (openai as any).chat.completions.create({
-            model: "gpt-5.2",
+            model: "gpt-5.1",
             messages: [{ role: "system", content: "You are an AI assistant for StockKeeper, a liquor store inventory management system. You help store owners understand their inventory, sales performance, margins, dead stock, and spending. Use the available tools to answer questions with real data. Be concise and actionable." }, ...(history || []), { role: "user", content: message }],
             tools: tools as any
         });
@@ -317,7 +380,7 @@ export async function registerRoutes(
                 toolOutputs.push({ tool_call_id: tc.id, role: "tool", name: tc.function.name, content: JSON.stringify(sliceable || "No data") });
             }
             const final = await (openai as any).chat.completions.create({
-                model: "gpt-5.2",
+                model: "gpt-5.1",
                 messages: [{ role: "system", content: "You are a helpful assistant." }, ...(history || []), { role: "user", content: message }, msg, ...toolOutputs] as any
             });
             res.json({ response: final.choices[0]?.message?.content });
