@@ -1,0 +1,136 @@
+Upgrade the existing application by expanding the Sales section and fully integrating it with Inventory, Dead Stock logic, Margin tracking, Analytics, and the AI Assistant. Do NOT create a new app. Modify and extend the current system.
+
+========================
+1. SALES DATABASE STRUCTURE
+========================
+
+Create or update a table called "Sales" with:
+
+- sale_id (Primary Key, auto-generated)
+- customer_id (Text or relation to Customers table)
+- product_id (Relation to Inventory table)
+- product_name (Auto-filled from Inventory)
+- quantity_sold (Number, required)
+- cost_price (Decimal, auto-filled from Inventory)
+- sale_price (Decimal, editable)
+- total_revenue (Auto-calculated: quantity_sold × sale_price)
+- total_cost (Auto-calculated: quantity_sold × cost_price)
+- gross_profit (Auto-calculated: total_revenue − total_cost)
+- profit_margin_percent (Auto-calculated: (gross_profit ÷ total_revenue) × 100)
+- sale_date (Date picker, default today)
+- payment_method (Dropdown: Cash, Card, Online, Other)
+- invoice_number (Optional)
+- notes (Optional)
+
+All calculations must be automatic and read-only fields.
+
+========================
+2. INVENTORY INTEGRATION
+========================
+
+When a sale is saved:
+
+- Automatically deduct quantity_sold from inventory stock.
+- Prevent sale if inventory stock is less than quantity_sold.
+- Update product "last_sold_date".
+- Update rolling 30-day and 90-day sales metrics for that product.
+
+========================
+3. DEAD STOCK AUTOMATION
+========================
+
+Update Dead Stock logic:
+
+A product should automatically be flagged as "Dead Stock" if:
+- No sales in last 90 days
+OR
+- Inventory quantity > 0 AND 0 sales in last 60 days
+
+If a product records a new sale:
+- Automatically remove it from Dead Stock list.
+- Dead Stock section must NEVER show items that had recent sales.
+
+Dead Stock section should dynamically update based on Sales data.
+
+========================
+4. SALES DASHBOARD
+========================
+
+Create a Sales Dashboard with:
+
+Summary Cards:
+- Total Revenue (date filtered)
+- Total Cost
+- Total Gross Profit
+- Average Profit Margin %
+- Total Units Sold
+
+Filters:
+- Date range
+- Customer ID
+- Product
+- Payment method
+
+Table View:
+- Sale ID
+- Date
+- Customer
+- Product
+- Quantity
+- Sale Price
+- Total Revenue
+- Gross Profit
+- Margin %
+- Payment Method
+
+Add:
+- Sort by newest first (default)
+- Search bar
+- Export to CSV button
+
+========================
+5. ADVANCED ANALYTICS
+========================
+
+Automatically calculate:
+
+- Top 10 best-selling products (by quantity)
+- Top 10 highest profit products
+- Low margin products (margin < 15%)
+- High margin products (margin > 40%)
+- Daily / Weekly / Monthly revenue breakdown
+- Sell-through rate:
+    (Units Sold ÷ Units Purchased) × 100
+
+========================
+6. AI ASSISTANT INTEGRATION
+========================
+
+Feed Sales and Inventory data into the AI Assistant.
+
+The AI assistant should be able to answer:
+
+- Which products have the highest margins?
+- Which products are becoming dead stock?
+- What inventory is moving slow?
+- Which products should be discounted?
+- Which products generate the most profit?
+- Revenue trends over time
+- Margin trends over time
+- Overstocked but low-selling products
+
+AI should use real-time Sales + Inventory data.
+
+========================
+7. SYSTEM RULES
+========================
+
+- All calculations dynamic and automatic.
+- No manual editing of calculated fields.
+- Clean, modern UI.
+- Fully integrated with existing navigation.
+- No duplicate data entries.
+- Ensure performance optimization for scaling.
+- Maintain relational database integrity.
+
+Do not create separate systems. Everything must connect to existing Inventory, Dead Stock, and AI modules.

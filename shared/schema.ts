@@ -141,7 +141,33 @@ export const invoiceItemsRelations = relations(invoiceItems, ({ one }) => ({
   }),
 }));
 
-// === SALES HISTORY ===
+// === SALES (individual transactions) ===
+export const sales = pgTable("sales", {
+  id: serial("id").primaryKey(),
+  storeId: integer("store_id").notNull().references(() => stores.id),
+  productId: integer("product_id").notNull().references(() => products.id),
+  productName: text("product_name").notNull(),
+  customerId: text("customer_id"),
+  quantitySold: integer("quantity_sold").notNull(),
+  costPrice: numeric("cost_price").notNull(),
+  salePrice: numeric("sale_price").notNull(),
+  totalRevenue: numeric("total_revenue").notNull(),
+  totalCost: numeric("total_cost").notNull(),
+  grossProfit: numeric("gross_profit").notNull(),
+  profitMarginPercent: numeric("profit_margin_percent").notNull(),
+  saleDate: date("sale_date").notNull(),
+  paymentMethod: text("payment_method").notNull(), // Cash, Card, Online, Other
+  invoiceNumber: text("invoice_number"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const salesRelations = relations(sales, ({ one }) => ({
+  store: one(stores, { fields: [sales.storeId], references: [stores.id] }),
+  product: one(products, { fields: [sales.productId], references: [products.id] }),
+}));
+
+// === SALES HISTORY (aggregated daily, used by inventory calculations) ===
 export const salesHistory = pgTable("sales_history", {
   id: serial("id").primaryKey(),
   storeId: integer("store_id").notNull().references(() => stores.id),
@@ -208,6 +234,7 @@ export const insertStoreSchema = createInsertSchema(stores).omit({ id: true, cre
 export const insertDistributorSchema = createInsertSchema(distributors).omit({ id: true });
 export const insertProductSchema = createInsertSchema(products).omit({ id: true, createdAt: true });
 export const insertInvoiceSchema = createInsertSchema(invoices).omit({ id: true, createdAt: true, processingStatus: true });
+export const insertSaleSchema = createInsertSchema(sales).omit({ id: true, createdAt: true, productName: true, totalRevenue: true, totalCost: true, grossProfit: true, profitMarginPercent: true, costPrice: true });
 export const insertSalesHistorySchema = createInsertSchema(salesHistory).omit({ id: true });
 export const insertFloorPlanSchema = createInsertSchema(floorPlans).omit({ id: true, createdAt: true });
 export const insertShrinkageSchema = createInsertSchema(inventoryShrinkage).omit({ id: true, createdAt: true });
@@ -224,6 +251,8 @@ export type InsertInvoiceItem = typeof invoiceItems.$inferInsert;
 export type Distributor = typeof distributors.$inferSelect;
 export type InsertDistributor = typeof distributors.$inferInsert;
 export type InventorySnapshot = typeof inventorySnapshots.$inferSelect;
+export type Sale = typeof sales.$inferSelect;
+export type InsertSale = z.infer<typeof insertSaleSchema>;
 export type SalesHistory = typeof salesHistory.$inferSelect;
 export type InsertSalesHistory = typeof salesHistory.$inferInsert;
 export type ProductAlias = typeof productAliases.$inferSelect;
@@ -296,4 +325,22 @@ export type PriceComparison = {
   costPerBottle: number;
   isCheapest: boolean;
   priceDifferencePercent: number;
+};
+
+export type SalesSummary = {
+  totalRevenue: number;
+  totalCost: number;
+  totalGrossProfit: number;
+  avgMarginPercent: number;
+  totalUnitsSold: number;
+};
+
+export type TopProduct = {
+  productId: number;
+  productName: string;
+  totalQuantity: number;
+  totalRevenue: number;
+  totalProfit: number;
+  marginPercent: number;
+  sellThroughRate: number;
 };
