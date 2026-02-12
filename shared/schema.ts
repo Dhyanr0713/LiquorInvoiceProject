@@ -30,8 +30,13 @@ export const distributors = pgTable("distributors", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
   storeId: integer("store_id").notNull().references(() => stores.id),
-  reliabilityScore: numeric("reliability_score").default("100"), // 0-100 based on shorts/lateness
+  reliabilityScore: numeric("reliability_score").default("100"),
   contactInfo: text("contact_info"),
+  contactPerson: text("contact_person"),
+  phone: text("phone"),
+  email: text("email"),
+  address: text("address"),
+  paymentTerms: text("payment_terms"),
 });
 
 export const distributorsRelations = relations(distributors, ({ one, many }) => ({
@@ -103,6 +108,11 @@ export const invoices = pgTable("invoices", {
   fileData: text("file_data"),
   fileMimeType: text("file_mime_type"),
   fileName: text("file_name"),
+  paymentStatus: text("payment_status").default("unpaid"),
+  paymentDate: date("payment_date"),
+  paymentMethod: text("payment_method"),
+  invoiceNumber: text("invoice_number"),
+  dueDate: date("due_date"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 

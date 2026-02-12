@@ -1,4 +1,5 @@
-import { useInvoiceDetail, useUpdateInvoiceItem, useDeleteInvoice } from "@/hooks/use-invoices";
+import { useInvoiceDetail, useUpdateInvoiceItem, useDeleteInvoice, useMarkInvoicePaid, useMarkInvoiceUnpaid, useDistributorDetail, useUpdateDistributor } from "@/hooks/use-invoices";
+import { useStoreContext } from "@/hooks/use-store-context";
 import { useLocation, useRoute } from "wouter";
 import { useState } from "react";
 import { format } from "date-fns";
@@ -7,6 +8,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,16 +31,24 @@ import {
 import {
   ArrowLeft,
   Calendar,
+  CheckCircle,
   Download,
   Edit2,
   Expand,
   FileText,
   Loader2,
+  Mail,
+  MapPin,
+  Phone,
   Save,
   Trash2,
+  Undo2,
+  User,
   X,
   ZoomIn,
   ZoomOut,
+  DollarSign,
+  Building2,
 } from "lucide-react";
 
 function NaText({ value, format: fmt }: { value: any; format?: "currency" | "number" | "text" }) {
@@ -40,20 +59,36 @@ function NaText({ value, format: fmt }: { value: any; format?: "currency" | "num
   return <span>{String(value)}</span>;
 }
 
+const PAYMENT_METHODS = ["Cash", "ACH", "Card", "Wire", "Other"];
+
 export default function InvoiceDetailPage() {
   const [, params] = useRoute("/invoices/:id");
   const invoiceId = Number(params?.id);
   const [, setLocation] = useLocation();
   const { toast } = useToast();
+  const { activeStoreId } = useStoreContext();
   const { data: invoice, isLoading } = useInvoiceDetail(invoiceId);
   const updateItem = useUpdateInvoiceItem();
   const deleteInvoice = useDeleteInvoice();
+  const markPaid = useMarkInvoicePaid();
+  const markUnpaid = useMarkInvoiceUnpaid();
+
+  const distributorId = invoice?.distributorId || null;
+  const { data: vendor } = useDistributorDetail(distributorId, activeStoreId!);
+  const updateDistributor = useUpdateDistributor();
 
   const [editingItemId, setEditingItemId] = useState<number | null>(null);
   const [editForm, setEditForm] = useState<any>({});
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [fullscreen, setFullscreen] = useState(false);
+
+  const [showPayModal, setShowPayModal] = useState(false);
+  const [payDate, setPayDate] = useState(format(new Date(), "yyyy-MM-dd"));
+  const [payMethod, setPayMethod] = useState("ACH");
+
+  const [editingVendor, setEditingVendor] = useState(false);
+  const [vendorForm, setVendorForm] = useState<any>({});
 
   if (isLoading) {
     return (
@@ -74,6 +109,8 @@ export default function InvoiceDetailPage() {
       </div>
     );
   }
+
+  const isPaid = invoice.paymentStatus === "paid";
 
   const startEdit = (item: any) => {
     setEditingItemId(item.id);
@@ -114,6 +151,59 @@ export default function InvoiceDetailPage() {
     });
   };
 
+  const handleMarkPaid = () => {
+    markPaid.mutate(
+      { id: invoiceId, paymentDate: payDate, paymentMethod: payMethod },
+      {
+        onSuccess: () => {
+          toast({ title: "Payment Recorded", description: "Invoice has been marked as paid." });
+          setShowPayModal(false);
+        },
+        onError: () => {
+          toast({ title: "Failed", variant: "destructive", description: "Could not record payment." });
+        },
+      }
+    );
+  };
+
+  const handleRevertPayment = () => {
+    markUnpaid.mutate(invoiceId, {
+      onSuccess: () => {
+        toast({ title: "Payment Reverted", description: "Invoice is now unpaid." });
+      },
+      onError: () => {
+        toast({ title: "Failed", variant: "destructive" });
+      },
+    });
+  };
+
+  const startVendorEdit = () => {
+    setVendorForm({
+      contactPerson: vendor?.contactPerson || "",
+      phone: vendor?.phone || "",
+      email: vendor?.email || "",
+      address: vendor?.address || "",
+      paymentTerms: vendor?.paymentTerms || "",
+    });
+    setEditingVendor(true);
+  };
+
+  const saveVendorEdit = () => {
+    if (!distributorId) return;
+    updateDistributor.mutate(
+      { id: distributorId, data: vendorForm },
+      {
+        onSuccess: () => {
+          toast({ title: "Vendor Updated" });
+          setEditingVendor(false);
+        },
+        onError: () => {
+          toast({ title: "Update Failed", variant: "destructive" });
+        },
+      }
+    );
+  };
+
   const fileUrl = invoice.hasFile ? `/api/invoices/${invoiceId}/file` : null;
   const isPdf = invoice.fileMimeType === "application/pdf";
   const isImage = invoice.fileMimeType?.startsWith("image/");
@@ -126,9 +216,18 @@ export default function InvoiceDetailPage() {
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div>
-            <h1 className="text-2xl font-display font-bold text-foreground" data-testid="text-invoice-title">
-              Invoice #{invoice.id}
-            </h1>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-2xl font-display font-bold text-foreground" data-testid="text-invoice-title">
+                Invoice {invoice.invoiceNumber ? `#${invoice.invoiceNumber}` : `#${invoice.id}`}
+              </h1>
+              <Badge
+                variant={isPaid ? "default" : "secondary"}
+                className={isPaid ? "bg-green-600 dark:bg-green-700 text-white no-default-hover-elevate no-default-active-elevate" : "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400 no-default-hover-elevate no-default-active-elevate"}
+                data-testid="badge-payment-status"
+              >
+                {isPaid ? "Paid" : "Unpaid"}
+              </Badge>
+            </div>
             <p className="text-sm text-muted-foreground">
               {invoice.distributorName || "N/A"} &middot; {invoice.invoiceDate ? format(new Date(invoice.invoiceDate + "T00:00:00"), "MMM d, yyyy") : "N/A"}
             </p>
@@ -142,6 +241,17 @@ export default function InvoiceDetailPage() {
             {invoice.processingStatus?.replace("_", " ") || "N/A"}
           </Badge>
           {invoice.manualEntry && <Badge variant="outline">Manual Entry</Badge>}
+          {!isPaid ? (
+            <Button onClick={() => setShowPayModal(true)} data-testid="button-mark-paid">
+              <CheckCircle className="mr-2 h-4 w-4" />
+              Record Payment
+            </Button>
+          ) : (
+            <Button variant="outline" onClick={handleRevertPayment} disabled={markUnpaid.isPending} data-testid="button-revert-payment">
+              <Undo2 className="mr-2 h-4 w-4" />
+              Revert Payment
+            </Button>
+          )}
           <Button
             variant="destructive"
             onClick={() => setShowDeleteConfirm(true)}
@@ -154,7 +264,6 @@ export default function InvoiceDetailPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* LEFT SIDE: Extracted Data */}
         <div className="space-y-6">
           <Card>
             <CardHeader className="pb-3">
@@ -182,6 +291,28 @@ export default function InvoiceDetailPage() {
                   <span className="text-muted-foreground block mb-1">Items</span>
                   <span className="font-medium" data-testid="text-item-count">{invoice.items?.length || 0} line items</span>
                 </div>
+                {invoice.dueDate && (
+                  <div>
+                    <span className="text-muted-foreground block mb-1">Due Date</span>
+                    <span className="font-medium" data-testid="text-due-date">
+                      {format(new Date(invoice.dueDate + "T00:00:00"), "MMM d, yyyy")}
+                    </span>
+                  </div>
+                )}
+                {isPaid && (
+                  <>
+                    <div>
+                      <span className="text-muted-foreground block mb-1">Payment Date</span>
+                      <span className="font-medium" data-testid="text-payment-date">
+                        {invoice.paymentDate ? format(new Date(invoice.paymentDate + "T00:00:00"), "MMM d, yyyy") : "N/A"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block mb-1">Payment Method</span>
+                      <span className="font-medium" data-testid="text-payment-method">{invoice.paymentMethod || "N/A"}</span>
+                    </div>
+                  </>
+                )}
                 {invoice.notes && (
                   <div className="col-span-2">
                     <span className="text-muted-foreground block mb-1">Notes</span>
@@ -191,6 +322,129 @@ export default function InvoiceDetailPage() {
               </div>
             </CardContent>
           </Card>
+
+          {vendor && (
+            <Card>
+              <CardHeader className="pb-3 flex flex-row items-center justify-between gap-2">
+                <CardTitle className="text-lg flex items-center gap-2">
+                  <Building2 className="h-4 w-4" />
+                  Vendor Info
+                </CardTitle>
+                {!editingVendor && (
+                  <Button size="icon" variant="ghost" onClick={startVendorEdit} data-testid="button-edit-vendor">
+                    <Edit2 className="h-4 w-4" />
+                  </Button>
+                )}
+              </CardHeader>
+              <CardContent>
+                {editingVendor ? (
+                  <div className="space-y-3">
+                    <div>
+                      <Label className="text-xs text-muted-foreground">Contact Person</Label>
+                      <Input
+                        value={vendorForm.contactPerson}
+                        onChange={(e) => setVendorForm({ ...vendorForm, contactPerson: e.target.value })}
+                        placeholder="Contact name"
+                        data-testid="input-vendor-contact"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-xs text-muted-foreground">Phone</Label>
+                      <Input
+                        value={vendorForm.phone}
+                        onChange={(e) => setVendorForm({ ...vendorForm, phone: e.target.value })}
+                        placeholder="Phone number"
+                        data-testid="input-vendor-phone"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-xs text-muted-foreground">Email</Label>
+                      <Input
+                        value={vendorForm.email}
+                        onChange={(e) => setVendorForm({ ...vendorForm, email: e.target.value })}
+                        placeholder="Email address"
+                        data-testid="input-vendor-email"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-xs text-muted-foreground">Address</Label>
+                      <Input
+                        value={vendorForm.address}
+                        onChange={(e) => setVendorForm({ ...vendorForm, address: e.target.value })}
+                        placeholder="Address"
+                        data-testid="input-vendor-address"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-xs text-muted-foreground">Payment Terms</Label>
+                      <Input
+                        value={vendorForm.paymentTerms}
+                        onChange={(e) => setVendorForm({ ...vendorForm, paymentTerms: e.target.value })}
+                        placeholder="e.g., Net 30"
+                        data-testid="input-vendor-terms"
+                      />
+                    </div>
+                    <div className="flex gap-2 pt-2">
+                      <Button size="sm" onClick={saveVendorEdit} disabled={updateDistributor.isPending} data-testid="button-save-vendor">
+                        {updateDistributor.isPending ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : <Save className="mr-2 h-3 w-3" />}
+                        Save
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => setEditingVendor(false)} data-testid="button-cancel-vendor-edit">
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3 text-sm">
+                    {vendor.outstandingBalance > 0 && (
+                      <div className="flex items-center gap-2 p-2.5 rounded-md bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/40">
+                        <DollarSign className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                        <div>
+                          <span className="font-semibold text-amber-700 dark:text-amber-300" data-testid="text-vendor-balance">${vendor.outstandingBalance.toFixed(2)}</span>
+                          <span className="text-amber-600 dark:text-amber-400 ml-1">outstanding ({vendor.unpaidInvoiceCount} unpaid)</span>
+                        </div>
+                      </div>
+                    )}
+                    <div className="grid grid-cols-1 gap-2">
+                      {vendor.contactPerson && (
+                        <div className="flex items-center gap-2">
+                          <User className="h-3.5 w-3.5 text-muted-foreground" />
+                          <span>{vendor.contactPerson}</span>
+                        </div>
+                      )}
+                      {vendor.phone && (
+                        <div className="flex items-center gap-2">
+                          <Phone className="h-3.5 w-3.5 text-muted-foreground" />
+                          <a href={`tel:${vendor.phone}`} className="text-primary hover:underline">{vendor.phone}</a>
+                        </div>
+                      )}
+                      {vendor.email && (
+                        <div className="flex items-center gap-2">
+                          <Mail className="h-3.5 w-3.5 text-muted-foreground" />
+                          <a href={`mailto:${vendor.email}`} className="text-primary hover:underline">{vendor.email}</a>
+                        </div>
+                      )}
+                      {vendor.address && (
+                        <div className="flex items-center gap-2">
+                          <MapPin className="h-3.5 w-3.5 text-muted-foreground" />
+                          <span>{vendor.address}</span>
+                        </div>
+                      )}
+                      {vendor.paymentTerms && (
+                        <div className="flex items-center gap-2">
+                          <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+                          <span>Terms: {vendor.paymentTerms}</span>
+                        </div>
+                      )}
+                    </div>
+                    {!vendor.contactPerson && !vendor.phone && !vendor.email && !vendor.address && (
+                      <p className="text-muted-foreground/60 italic">No contact info yet. Click the edit icon to add details.</p>
+                    )}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
 
           <Card>
             <CardHeader className="pb-3 flex flex-row items-center justify-between gap-2">
@@ -309,7 +563,6 @@ export default function InvoiceDetailPage() {
           </Card>
         </div>
 
-        {/* RIGHT SIDE: File Preview */}
         <div className="space-y-4">
           <Card className="overflow-hidden">
             <CardHeader className="pb-3 flex flex-row items-center justify-between gap-2">
@@ -418,6 +671,51 @@ export default function InvoiceDetailPage() {
           </Card>
         </div>
       </div>
+
+      <Dialog open={showPayModal} onOpenChange={setShowPayModal}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Record Payment</DialogTitle>
+            <DialogDescription>
+              Mark this invoice as paid. Total: ${Number(invoice.totalAmount || 0).toFixed(2)}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div>
+              <Label htmlFor="pay-date">Payment Date</Label>
+              <Input
+                id="pay-date"
+                type="date"
+                value={payDate}
+                onChange={(e) => setPayDate(e.target.value)}
+                data-testid="input-payment-date"
+              />
+            </div>
+            <div>
+              <Label htmlFor="pay-method">Payment Method</Label>
+              <Select value={payMethod} onValueChange={setPayMethod}>
+                <SelectTrigger data-testid="select-payment-method">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PAYMENT_METHODS.map((m) => (
+                    <SelectItem key={m} value={m}>{m}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowPayModal(false)} data-testid="button-cancel-payment">
+              Cancel
+            </Button>
+            <Button onClick={handleMarkPaid} disabled={markPaid.isPending} data-testid="button-confirm-payment">
+              {markPaid.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Confirm Payment
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <AlertDialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
         <AlertDialogContent>

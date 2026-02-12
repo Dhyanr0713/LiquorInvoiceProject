@@ -15,6 +15,8 @@ export interface IStorage {
   createStore(store: any): Promise<Store>;
   getDistributors(storeId: number): Promise<Distributor[]>;
   createDistributor(distributor: any): Promise<Distributor>;
+  updateDistributor(id: number, data: any): Promise<Distributor>;
+  getDistributorDetail(id: number, storeId: number): Promise<any>;
   getProducts(storeId: number, search?: string): Promise<Product[]>;
   createProduct(product: any): Promise<Product>;
   getAliasByRawName(distributorId: number, rawName: string): Promise<ProductAlias | undefined>;
@@ -25,6 +27,8 @@ export interface IStorage {
   deleteInvoice(id: number): Promise<void>;
   updateInvoiceItem(itemId: number, data: any): Promise<any>;
   updateInvoice(id: number, data: any): Promise<Invoice>;
+  markInvoicePaid(id: number, paymentDate: string, paymentMethod: string): Promise<Invoice>;
+  getAccountsPayable(storeId: number): Promise<{ total: number; count: number }>;
   getDeadStock(storeId: number, days: number): Promise<DeadStockReport[]>;
   getReorderRisks(storeId: number): Promise<ReorderAlert[]>;
   getPricingIntelligence(storeId: number): Promise<PricingIntelligence[]>;
@@ -56,6 +60,19 @@ export class DatabaseStorage implements IStorage {
   async createStore(store: any) { const [s] = await db.insert(stores).values(store).returning(); return s; }
   async getDistributors(storeId: number) { return db.select().from(distributors).where(eq(distributors.storeId, storeId)); }
   async createDistributor(distributor: any) { const [d] = await db.insert(distributors).values(distributor).returning(); return d; }
+  async updateDistributor(id: number, data: any) {
+    const [d] = await db.update(distributors).set(data).where(eq(distributors.id, id)).returning();
+    return d;
+  }
+  async getDistributorDetail(id: number, storeId: number) {
+    const [dist] = await db.select().from(distributors).where(and(eq(distributors.id, id), eq(distributors.storeId, storeId)));
+    if (!dist) return null;
+    const [balance] = await db.select({
+      total: sql<number>`COALESCE(SUM(${invoices.totalAmount}::numeric), 0)`,
+      count: sql<number>`COUNT(*)`,
+    }).from(invoices).where(and(eq(invoices.distributorId, id), eq(invoices.storeId, storeId), sql`${invoices.paymentStatus} = 'unpaid'`));
+    return { ...dist, outstandingBalance: Math.round(Number(balance.total) * 100) / 100, unpaidInvoiceCount: Number(balance.count) };
+  }
   async getProducts(storeId: number, search?: string) {
     let q = db.select().from(products).where(eq(products.storeId, storeId));
     if (search) q = db.select().from(products).where(and(eq(products.storeId, storeId), sql`(${products.canonicalName} ILIKE ${`%${search}%`})`)) as any;
@@ -116,6 +133,21 @@ export class DatabaseStorage implements IStorage {
   async updateInvoice(id: number, data: any) {
     const [updated] = await db.update(invoices).set(data).where(eq(invoices.id, id)).returning();
     return updated;
+  }
+  async markInvoicePaid(id: number, paymentDate: string, paymentMethod: string) {
+    const [updated] = await db.update(invoices).set({
+      paymentStatus: "paid",
+      paymentDate,
+      paymentMethod,
+    }).where(eq(invoices.id, id)).returning();
+    return updated;
+  }
+  async getAccountsPayable(storeId: number) {
+    const [result] = await db.select({
+      total: sql<number>`COALESCE(SUM(${invoices.totalAmount}::numeric), 0)`,
+      count: sql<number>`COUNT(*)`,
+    }).from(invoices).where(and(eq(invoices.storeId, storeId), sql`${invoices.paymentStatus} = 'unpaid'`));
+    return { total: Math.round(Number(result.total) * 100) / 100, count: Number(result.count) };
   }
   async getDeadStock(storeId: number, days: number = 60): Promise<DeadStockReport[]> {
     const inv = await this.getCurrentInventory(storeId);
@@ -188,6 +220,8 @@ export class DatabaseStorage implements IStorage {
     .orderBy(desc(sql`SUM(${inventoryShrinkage.bottlesLost})`))
     .limit(1);
 
+    const accountsPayable = await this.getAccountsPayable(storeId);
+
     return { 
       deadStockValue: inv.reduce((a, b) => a + b.inventoryValue, 0), 
       reorderCount: 0, 
@@ -197,7 +231,9 @@ export class DatabaseStorage implements IStorage {
       bottomEfficiency: stopOrders.slice(0, 3),
       manualEntriesCount: manualEntries.length,
       shrinkageLoss: shrinkageSummary.totalValue,
-      highestShrinkageProduct: highestShrinkage[0]?.productName || "None"
+      highestShrinkageProduct: highestShrinkage[0]?.productName || "None",
+      accountsPayableTotal: accountsPayable.total,
+      unpaidInvoiceCount: accountsPayable.count,
     };
   }
 

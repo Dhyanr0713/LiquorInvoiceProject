@@ -167,6 +167,38 @@ Important rules:
     }
   });
 
+  app.get("/api/distributors/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const storeId = Number(req.query.storeId);
+      const detail = await storage.getDistributorDetail(Number(req.params.id), storeId);
+      if (!detail) return res.status(404).json({ message: "Vendor not found" });
+      res.json(detail);
+    } catch (err: any) {
+      res.status(500).json({ message: "Failed to fetch vendor details" });
+    }
+  });
+
+  app.put("/api/distributors/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { name, contactPerson, phone, email, address, paymentTerms } = req.body;
+      const data: any = {};
+      if (name !== undefined) data.name = name;
+      if (contactPerson !== undefined) data.contactPerson = contactPerson;
+      if (phone !== undefined) data.phone = phone;
+      if (email !== undefined) data.email = email;
+      if (address !== undefined) data.address = address;
+      if (paymentTerms !== undefined) data.paymentTerms = paymentTerms;
+      const updated = await storage.updateDistributor(Number(req.params.id), data);
+      res.json(updated);
+    } catch (err: any) {
+      res.status(400).json({ message: "Failed to update vendor" });
+    }
+  });
+
+  app.get("/api/finance/accounts-payable", isAuthenticated, async (req: any, res) => {
+    res.json(await storage.getAccountsPayable(Number(req.query.storeId)));
+  });
+
   app.get("/api/invoices", isAuthenticated, async (req: any, res) => {
     const raw = await storage.getInvoices(Number(req.query.storeId));
     const flat = raw.map((r: any) => ({ ...r.invoice, distributorName: r.distributorName }));
@@ -228,15 +260,50 @@ Important rules:
 
   app.put("/api/invoices/:id", isAuthenticated, async (req: any, res) => {
     try {
-      const { totalAmount, invoiceDate, notes } = req.body;
+      const { totalAmount, invoiceDate, notes, invoiceNumber, dueDate } = req.body;
       const data: any = {};
       if (totalAmount != null) data.totalAmount = String(totalAmount);
       if (invoiceDate) data.invoiceDate = invoiceDate;
       if (notes !== undefined) data.notes = notes;
+      if (invoiceNumber !== undefined) data.invoiceNumber = invoiceNumber;
+      if (dueDate !== undefined) data.dueDate = dueDate || null;
       const updated = await storage.updateInvoice(Number(req.params.id), data);
       res.json(updated);
     } catch (err: any) {
       res.status(400).json({ message: "Failed to update invoice" });
+    }
+  });
+
+  app.post("/api/invoices/:id/pay", isAuthenticated, async (req: any, res) => {
+    try {
+      const { paymentDate, paymentMethod } = req.body;
+      if (!paymentDate || !paymentMethod) {
+        return res.status(400).json({ message: "Payment date and method are required" });
+      }
+      if (!["Cash", "ACH", "Card", "Wire", "Other"].includes(paymentMethod)) {
+        return res.status(400).json({ message: "Invalid payment method" });
+      }
+      const detail = await storage.getInvoiceDetail(Number(req.params.id));
+      if (!detail) return res.status(404).json({ message: "Invoice not found" });
+      if (detail.paymentStatus === "paid") return res.status(400).json({ message: "Invoice is already paid" });
+      const updated = await storage.markInvoicePaid(Number(req.params.id), paymentDate, paymentMethod);
+      res.json(updated);
+    } catch (err: any) {
+      console.error("Mark paid error:", err);
+      res.status(500).json({ message: "Failed to mark invoice as paid" });
+    }
+  });
+
+  app.post("/api/invoices/:id/unpay", isAuthenticated, async (req: any, res) => {
+    try {
+      const updated = await storage.updateInvoice(Number(req.params.id), {
+        paymentStatus: "unpaid",
+        paymentDate: null,
+        paymentMethod: null,
+      });
+      res.json(updated);
+    } catch (err: any) {
+      res.status(500).json({ message: "Failed to revert payment" });
     }
   });
 

@@ -1,0 +1,141 @@
+Upgrade the existing Invoice module inside the current application.
+Do NOT create a new app. Modify and extend the current Invoice system.
+Everything must integrate with Inventory, Sales, Margin calculations, Dead Stock logic, Vendor tracking, and the AI Assistant.
+
+====================================================
+1. ADD "PAYMENT MADE" BUTTON
+====================================================
+
+In the Invoice Detail View:
+
+- Add a "Payment Made" button.
+- When clicked:
+    - Show confirmation modal:
+        "Mark this invoice as paid?"
+    - Options: Cancel / Confirm
+
+If Confirm:
+    - Update invoice status to "Paid"
+    - Store:
+        - Payment date (default to today, editable)
+        - Payment method (Cash, ACH, Card, Wire, Other)
+    - Move invoice automatically to the "Paid Invoices" section
+    - Remove it from the "Unpaid Invoices" section
+    - Update vendor outstanding balance
+    - Update financial reporting
+
+Only authorized users can mark invoices as paid.
+
+====================================================
+2. SEPARATE MAIN INVOICE SECTION INTO:
+====================================================
+
+Inside the main Invoice module create two clear subsections:
+
+A) Unpaid Invoices (Default View)
+- Show all invoices where status = Unpaid
+- Display:
+    - Vendor Name
+    - Invoice Number
+    - Invoice Date
+    - Due Date (if available)
+    - Total Amount
+    - Days Outstanding
+    - Payment Status badge (Unpaid)
+
+B) Paid Invoices
+- Show all invoices where status = Paid
+- Display:
+    - Vendor Name
+    - Invoice Number
+    - Invoice Date
+    - Payment Date
+    - Total Amount
+    - Payment Method
+    - Status badge (Paid)
+
+Add:
+- Filters (Date range, Vendor, Status)
+- Sort by newest first (default)
+- Search bar
+
+====================================================
+3. VENDOR CONTACT INFORMATION SECTION
+====================================================
+
+On the Invoice Detail Page, add a small Vendor Contact panel that displays:
+
+- Vendor Name
+- Contact Person
+- Phone Number
+- Email
+- Address
+- Payment Terms
+- Outstanding Balance (Auto-calculated from unpaid invoices)
+
+If vendor does not exist:
+- Automatically create vendor profile using extracted invoice data.
+- If data missing, show "N/A".
+
+Vendor section must connect to a central Vendor database.
+
+====================================================
+4. CONNECT AI EXTRACTED DATA TO ALL SYSTEMS
+====================================================
+
+When invoice is uploaded and AI extracts data:
+
+- Extract:
+    - Vendor Name
+    - Invoice Number
+    - Invoice Date
+    - Payment Terms
+    - Line items
+    - Quantities
+    - Costs
+
+Automatically:
+
+- Update Inventory (add stock quantities)
+- Update weighted average cost
+- Update product cost basis
+- Affect margin calculations
+- Affect Sell-through rates
+- Affect Dead Stock logic
+- Update Vendor purchase history
+- Update Vendor outstanding balance
+- Feed data into AI Assistant knowledge base
+
+If invoice is edited or deleted:
+- Reverse and recalculate all affected metrics dynamically.
+
+====================================================
+5. FINANCIAL LOGIC CONNECTIONS
+====================================================
+
+Unpaid invoices should:
+- Increase Accounts Payable total
+- Increase Vendor Outstanding Balance
+
+Paid invoices should:
+- Reduce Accounts Payable
+- Update cash flow reporting
+
+Ensure real-time recalculation of:
+- Total Outstanding Payables
+- Vendor balances
+- Cash flow impact
+
+====================================================
+6. SYSTEM RULES
+====================================================
+
+- Invoice status must persist in database (Paid / Unpaid).
+- Moving invoices between sections must be automatic based on status.
+- No duplicate vendor creation.
+- Maintain relational database integrity.
+- Clean, professional dashboard UI.
+- Fully integrated with existing Inventory, Sales, Margins, Dead Stock, Vendor, and AI modules.
+
+Do NOT create isolated modules.
+Everything must be connected to the existing system architecture.
