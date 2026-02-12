@@ -21,6 +21,10 @@ export interface IStorage {
   createAlias(alias: any): Promise<ProductAlias>;
   createInvoice(invoice: any, items: any[]): Promise<Invoice>;
   getInvoices(storeId: number): Promise<any[]>;
+  getInvoiceDetail(id: number): Promise<any>;
+  deleteInvoice(id: number): Promise<void>;
+  updateInvoiceItem(itemId: number, data: any): Promise<any>;
+  updateInvoice(id: number, data: any): Promise<Invoice>;
   getDeadStock(storeId: number, days: number): Promise<DeadStockReport[]>;
   getReorderRisks(storeId: number): Promise<ReorderAlert[]>;
   getPricingIntelligence(storeId: number): Promise<PricingIntelligence[]>;
@@ -72,6 +76,46 @@ export class DatabaseStorage implements IStorage {
     return db.select({ invoice: invoices, distributorName: distributors.name })
       .from(invoices).innerJoin(distributors, eq(invoices.distributorId, distributors.id))
       .where(eq(invoices.storeId, storeId)).orderBy(desc(invoices.invoiceDate));
+  }
+  async getInvoiceDetail(id: number) {
+    const [inv] = await db.select({
+      invoice: invoices,
+      distributorName: distributors.name,
+    }).from(invoices)
+      .innerJoin(distributors, eq(invoices.distributorId, distributors.id))
+      .where(eq(invoices.id, id));
+    if (!inv) return null;
+    const items = await db.select({
+      item: invoiceItems,
+      productName: products.canonicalName,
+    }).from(invoiceItems)
+      .leftJoin(products, eq(invoiceItems.productId, products.id))
+      .where(eq(invoiceItems.invoiceId, id));
+    return {
+      ...inv.invoice,
+      distributorName: inv.distributorName,
+      items: items.map(i => ({ ...i.item, productName: i.productName })),
+    };
+  }
+  async getInvoiceFile(id: number) {
+    const [inv] = await db.select({
+      fileData: invoices.fileData,
+      fileMimeType: invoices.fileMimeType,
+      fileName: invoices.fileName,
+    }).from(invoices).where(eq(invoices.id, id));
+    return inv;
+  }
+  async deleteInvoice(id: number) {
+    await db.delete(invoiceItems).where(eq(invoiceItems.invoiceId, id));
+    await db.delete(invoices).where(eq(invoices.id, id));
+  }
+  async updateInvoiceItem(itemId: number, data: any) {
+    const [updated] = await db.update(invoiceItems).set(data).where(eq(invoiceItems.id, itemId)).returning();
+    return updated;
+  }
+  async updateInvoice(id: number, data: any) {
+    const [updated] = await db.update(invoices).set(data).where(eq(invoices.id, id)).returning();
+    return updated;
   }
   async getDeadStock(storeId: number, days: number = 60): Promise<DeadStockReport[]> {
     const inv = await this.getCurrentInventory(storeId);

@@ -1,0 +1,152 @@
+Upgrade the existing Invoice module inside the current application. 
+Do NOT create a new app. Modify and extend the current Invoice system.
+Everything must integrate with Inventory, Sales, Margin calculations, Dead Stock logic, and the AI Assistant.
+
+====================================================
+1. INVOICE LIST VIEW – ADD DELETE BUTTON
+====================================================
+
+In the Invoices list/table view:
+
+- Add a "Delete" button beside each invoice row.
+- When clicked:
+    - Show confirmation modal:
+        "Are you sure you want to delete this invoice? This action cannot be undone."
+    - Options: Cancel / Confirm Delete
+
+If Confirm Delete:
+    - Remove invoice record from database
+    - Reverse all inventory adjustments made by this invoice:
+        - Subtract added stock quantities
+        - Recalculate weighted average cost
+    - Recalculate affected:
+        - Product cost basis
+        - Profit margins
+        - Sell-through rates
+        - Dead stock flags
+    - Update AI assistant knowledge base
+    - Refresh UI automatically
+
+Ensure:
+- Only authorized users can delete invoices.
+- No orphaned records remain.
+- Maintain relational database integrity.
+
+====================================================
+2. INVOICE DETAIL PAGE – SPLIT SCREEN VIEW
+====================================================
+
+When clicking an invoice, open a detailed page with a split layout:
+
+LEFT SIDE: AI-Extracted Data Table
+
+Display structured extracted data in table format with:
+
+Header Fields:
+- Vendor Name
+- Invoice Number
+- Invoice Date
+- Payment Terms
+
+Line Item Table Columns:
+- Product Name
+- SKU (if available)
+- Case Quantity
+- Bottles per Case
+- Total Bottles
+- Cost per Unit
+- Total Line Cost
+
+If AI confidence score is available, display it per line.
+
+RIGHT SIDE: ORIGINAL INVOICE PREVIEW
+
+If PDF:
+- Embedded PDF viewer with scroll + zoom
+
+If Image:
+- High-resolution preview with zoom functionality
+
+Include:
+- Download original file button
+- Expand to full screen option
+- Optional: Replace uploaded file
+
+====================================================
+3. EDIT EXTRACTED DATA FUNCTION
+====================================================
+
+Add an "Edit Extracted Data" button:
+
+- Allows manual correction of extracted fields
+- When saved:
+    - Update inventory quantities
+    - Update cost price
+    - Update vendor purchase history
+    - Recalculate weighted average cost
+    - Update margin calculations
+    - Update AI assistant data
+
+Track:
+- Original extracted values
+- Edited values
+- User who edited
+- Timestamp
+
+====================================================
+4. MISSING DATA HANDLING (N/A RULE)
+====================================================
+
+If AI cannot extract a field from the invoice:
+
+- Automatically display "N/A" in the table.
+- Do NOT leave fields blank in the UI.
+- Store null in database if needed, but always render "N/A" in frontend.
+- Ensure "N/A" does NOT break calculations.
+- "N/A" fields should:
+    - Be visually distinguishable (optional light gray text)
+    - Be editable via Edit Extracted Data
+
+If an entire section is missing:
+- Show section header
+- Populate all unavailable fields with "N/A"
+
+This rule must apply consistently across:
+- Invoice detail view
+- Invoice list preview
+- Exported CSV files
+- AI assistant data processing
+
+====================================================
+5. SYSTEM CONNECTIONS
+====================================================
+
+This Invoice module must connect to:
+
+- Inventory (adds stock, adjusts cost)
+- Sales (updates cost basis affecting margin)
+- Margin calculations (recalculate after edits/deletions)
+- Dead Stock logic (based on updated sales velocity)
+- AI Assistant (real-time data awareness)
+
+Deleting or editing invoices must dynamically update:
+
+- Stock levels
+- Weighted average cost
+- Profit margins
+- Sell-through rates
+- Dead stock flags
+
+====================================================
+6. UI REQUIREMENTS
+====================================================
+
+- Clean, modern dashboard UI
+- Responsive split-screen layout
+- Sort invoices by newest first (default)
+- Searchable invoice list
+- Smooth loading for PDF/image preview
+- Professional, scalable design
+
+Do NOT create separate systems. 
+Everything must integrate into the existing Inventory, Sales, Dead Stock, Margin, and AI modules.

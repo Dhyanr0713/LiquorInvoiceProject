@@ -1,29 +1,29 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, buildUrl } from "@shared/routes";
+import { apiRequest } from "@/lib/queryClient";
 
 export function useInvoices(storeId: number) {
   return useQuery({
-    queryKey: [api.invoices.list.path, storeId],
+    queryKey: ["/api/invoices", storeId],
     queryFn: async () => {
       if (!storeId) return [];
-      const url = `${api.invoices.list.path}?storeId=${storeId}`;
-      const res = await fetch(url, { credentials: "include" });
+      const res = await fetch(`/api/invoices?storeId=${storeId}`, { credentials: "include" });
       if (!res.ok) throw new Error("Failed to fetch invoices");
-      return api.invoices.list.responses[200].parse(await res.json());
+      return res.json();
     },
     enabled: !!storeId,
   });
 }
 
-export function useInvoice(id: number) {
+export function useInvoiceDetail(id: number) {
   return useQuery({
-    queryKey: [api.invoices.get.path, id],
+    queryKey: ["/api/invoices", id],
     queryFn: async () => {
-      const url = buildUrl(api.invoices.get.path, { id });
-      const res = await fetch(url, { credentials: "include" });
+      const res = await fetch(`/api/invoices/${id}`, { credentials: "include" });
       if (!res.ok) throw new Error("Failed to fetch invoice");
-      return api.invoices.get.responses[200].parse(await res.json());
+      return res.json();
     },
+    enabled: !!id,
   });
 }
 
@@ -35,18 +35,64 @@ export function useUploadInvoice() {
       formData.append("storeId", String(storeId));
       formData.append("file", file);
 
-      const res = await fetch(api.invoices.upload.path, {
+      const res = await fetch("/api/invoices/upload", {
         method: "POST",
         body: formData,
         credentials: "include",
       });
       
-      if (!res.ok) throw new Error("Failed to upload invoice");
-      return api.invoices.upload.responses[201].parse(await res.json());
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.message || "Failed to upload invoice");
+      }
+      return res.json();
     },
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: [api.invoices.list.path, variables.storeId] });
-      queryClient.invalidateQueries({ queryKey: [api.dashboard.stats.path] });
+      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/invoices") });
+      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/dashboard") });
+    },
+  });
+}
+
+export function useDeleteInvoice() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: number) => {
+      const res = await apiRequest("DELETE", `/api/invoices/${id}`);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/invoices") });
+      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/dashboard") });
+      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/inventory") });
+    },
+  });
+}
+
+export function useUpdateInvoiceItem() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ invoiceId, itemId, data }: { invoiceId: number; itemId: number; data: any }) => {
+      const res = await apiRequest("PUT", `/api/invoices/${invoiceId}/items/${itemId}`, data);
+      return res.json();
+    },
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/invoices") });
+      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/inventory") });
+      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/dashboard") });
+    },
+  });
+}
+
+export function useUpdateInvoice() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, data }: { id: number; data: any }) => {
+      const res = await apiRequest("PUT", `/api/invoices/${id}`, data);
+      return res.json();
+    },
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/invoices") });
     },
   });
 }

@@ -97,9 +97,12 @@ export const invoices = pgTable("invoices", {
   invoiceDate: date("invoice_date").notNull(),
   totalAmount: numeric("total_amount").notNull(),
   rawOcrText: text("raw_ocr_text"),
-  processingStatus: text("processing_status").default("pending"), // pending, processed, review_required
+  processingStatus: text("processing_status").default("pending"),
   manualEntry: boolean("manual_entry").default(false),
   notes: text("notes"),
+  fileData: text("file_data"),
+  fileMimeType: text("file_mime_type"),
+  fileName: text("file_name"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 

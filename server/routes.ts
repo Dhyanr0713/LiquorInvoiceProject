@@ -119,11 +119,16 @@ Important rules:
             };
         });
 
+        const fileBase64 = req.file.buffer.toString('base64');
         const invoice = await storage.createInvoice({
             storeId,
             distributorId: distributor.id,
             invoiceDate: data.invoice_date || new Date().toISOString().split('T')[0],
             totalAmount: String(data.total_amount || 0),
+            fileData: fileBase64,
+            fileMimeType: req.file.mimetype,
+            fileName: req.file.originalname,
+            processingStatus: "processed",
         }, invoiceItemsToAdd);
 
         res.status(201).json(invoice);
@@ -166,6 +171,73 @@ Important rules:
     const raw = await storage.getInvoices(Number(req.query.storeId));
     const flat = raw.map((r: any) => ({ ...r.invoice, distributorName: r.distributorName }));
     res.json(flat);
+  });
+
+  app.get("/api/invoices/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const detail = await storage.getInvoiceDetail(Number(req.params.id));
+      if (!detail) return res.status(404).json({ message: "Invoice not found" });
+      const { fileData, ...rest } = detail;
+      res.json({ ...rest, hasFile: !!fileData });
+    } catch (err: any) {
+      res.status(500).json({ message: "Failed to fetch invoice" });
+    }
+  });
+
+  app.get("/api/invoices/:id/file", isAuthenticated, async (req: any, res) => {
+    try {
+      const file = await storage.getInvoiceFile(Number(req.params.id));
+      if (!file || !file.fileData) return res.status(404).json({ message: "File not found" });
+      const buffer = Buffer.from(file.fileData, 'base64');
+      res.setHeader('Content-Type', file.fileMimeType || 'application/octet-stream');
+      res.setHeader('Content-Disposition', `inline; filename="${file.fileName || 'invoice'}"`);
+      res.send(buffer);
+    } catch (err: any) {
+      res.status(500).json({ message: "Failed to fetch file" });
+    }
+  });
+
+  app.delete("/api/invoices/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const detail = await storage.getInvoiceDetail(Number(req.params.id));
+      if (!detail) return res.status(404).json({ message: "Invoice not found" });
+      await storage.deleteInvoice(Number(req.params.id));
+      res.json({ success: true });
+    } catch (err: any) {
+      console.error("Delete invoice error:", err);
+      res.status(500).json({ message: "Failed to delete invoice" });
+    }
+  });
+
+  app.put("/api/invoices/:id/items/:itemId", isAuthenticated, async (req: any, res) => {
+    try {
+      const { rawLine, cases, bottlesPerCase, totalBottles, costPerCase, costPerBottle } = req.body;
+      const updated = await storage.updateInvoiceItem(Number(req.params.itemId), {
+        rawLine,
+        cases: cases != null ? Number(cases) : undefined,
+        bottlesPerCase: bottlesPerCase != null ? Number(bottlesPerCase) : undefined,
+        totalBottles: totalBottles != null ? Number(totalBottles) : undefined,
+        costPerCase: costPerCase != null ? String(costPerCase) : undefined,
+        costPerBottle: costPerBottle != null ? String(costPerBottle) : undefined,
+      });
+      res.json(updated);
+    } catch (err: any) {
+      res.status(400).json({ message: "Failed to update item" });
+    }
+  });
+
+  app.put("/api/invoices/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { totalAmount, invoiceDate, notes } = req.body;
+      const data: any = {};
+      if (totalAmount != null) data.totalAmount = String(totalAmount);
+      if (invoiceDate) data.invoiceDate = invoiceDate;
+      if (notes !== undefined) data.notes = notes;
+      const updated = await storage.updateInvoice(Number(req.params.id), data);
+      res.json(updated);
+    } catch (err: any) {
+      res.status(400).json({ message: "Failed to update invoice" });
+    }
   });
 
   app.post("/api/invoices/manual", isAuthenticated, async (req: any, res) => {

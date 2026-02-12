@@ -13,6 +13,7 @@ import StoresPage from "@/pages/stores-page";
 import DashboardPage from "@/pages/dashboard-page";
 import PricingPage from "@/pages/pricing";
 import InvoicesPage, { NewInvoicePage } from "@/pages/invoices-page";
+import InvoiceDetailPage from "@/pages/invoice-detail-page";
 import InventoryPage from "@/pages/inventory-page";
 import DeadStockPage from "@/pages/dead-stock-page";
 import ChatPage from "@/pages/chat-page";
@@ -54,7 +55,7 @@ function Router() {
       <Route path="/stores" component={() => <ProtectedRoute component={StoresPage} />} />
       <Route path="/invoices" component={() => <ProtectedRoute component={InvoicesPage} />} />
       <Route path="/invoices/new" component={() => <ProtectedRoute component={NewInvoicePage} />} />
-      <Route path="/invoices/:id" component={() => <ProtectedRoute component={InvoicesPage} />} />
+      <Route path="/invoices/:id" component={() => <ProtectedRoute component={InvoiceDetailPage} />} />
       <Route path="/pricing" component={() => <ProtectedRoute component={PricingPage} />} />
       <Route path="/inventory" component={() => <ProtectedRoute component={InventoryPage} />} />
       <Route path="/dead-stock" component={() => <ProtectedRoute component={DeadStockPage} />} />
