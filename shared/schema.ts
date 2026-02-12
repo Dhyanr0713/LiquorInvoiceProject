@@ -115,6 +115,52 @@ export const invoicesRelations = relations(invoices, ({ one, many }) => ({
   items: many(invoiceItems),
 }));
 
+// === INVOICE ITEMS ===
+export const invoiceItems = pgTable("invoice_items", {
+  id: serial("id").primaryKey(),
+  invoiceId: integer("invoice_id").notNull().references(() => invoices.id),
+  productId: integer("product_id").references(() => products.id),
+  rawLine: text("raw_line"),
+  cases: integer("cases").notNull(),
+  bottlesPerCase: integer("bottles_per_case").notNull(),
+  totalBottles: integer("total_bottles").notNull(),
+  costPerCase: numeric("cost_per_case").notNull(),
+  costPerBottle: numeric("cost_per_bottle").notNull(),
+  isDiscrepancy: boolean("is_discrepancy").default(false),
+  discrepancyNote: text("discrepancy_note"),
+});
+
+export const invoiceItemsRelations = relations(invoiceItems, ({ one }) => ({
+  invoice: one(invoices, {
+    fields: [invoiceItems.invoiceId],
+    references: [invoices.id],
+  }),
+  product: one(products, {
+    fields: [invoiceItems.productId],
+    references: [products.id],
+  }),
+}));
+
+// === SALES HISTORY ===
+export const salesHistory = pgTable("sales_history", {
+  id: serial("id").primaryKey(),
+  storeId: integer("store_id").notNull().references(() => stores.id),
+  productId: integer("product_id").notNull().references(() => products.id),
+  date: date("date").notNull(),
+  bottlesSold: integer("bottles_sold").notNull(),
+});
+
+// === INVENTORY SNAPSHOTS ===
+export const inventorySnapshots = pgTable("inventory_snapshots", {
+  id: serial("id").primaryKey(),
+  storeId: integer("store_id").notNull().references(() => stores.id),
+  productId: integer("product_id").notNull().references(() => products.id),
+  date: date("date").notNull(),
+  bottlesOnHand: integer("bottles_on_hand").notNull(),
+  inventoryValue: numeric("inventory_value").notNull(),
+  avgCostPerBottle: numeric("avg_cost_per_bottle").notNull(),
+});
+
 // === FLOOR PLANS ===
 export const floorPlans = pgTable("floor_plans", {
   id: serial("id").primaryKey(),

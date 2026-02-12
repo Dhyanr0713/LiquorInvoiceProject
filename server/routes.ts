@@ -1,7 +1,6 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { api } from "@shared/schema";
 import { z } from "zod";
 import { setupAuth, registerAuthRoutes, isAuthenticated } from "./replit_integrations/auth";
 import { openai } from "./replit_integrations/audio/client";
@@ -158,7 +157,8 @@ export async function registerRoutes(
                 else if (tc.function.name === "get_stop_order_flags") data = await storage.getStopOrderFlags(storeId);
                 else if (tc.function.name === "get_shrinkage_summary") data = await storage.getShrinkageSummary(storeId, tc.function.arguments?.days || 30);
                 else if (tc.function.name === "get_manual_inventory_entries") data = await storage.getManualInventoryEntries(storeId, tc.function.arguments?.days || 30);
-                toolOutputs.push({ tool_call_id: tc.id, role: "tool", name: tc.function.name, content: JSON.stringify(data?.slice(0, 5) || "No data") });
+                const sliceable = Array.isArray(data) ? data.slice(0, 5) : data;
+                toolOutputs.push({ tool_call_id: tc.id, role: "tool", name: tc.function.name, content: JSON.stringify(sliceable || "No data") });
             }
             const final = await (openai as any).chat.completions.create({
                 model: "gpt-5.2",
