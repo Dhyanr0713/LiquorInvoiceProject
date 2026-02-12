@@ -60,13 +60,18 @@ export async function registerRoutes(
 Extract all data from the invoice and return valid JSON with this exact structure:
 {
   "distributor_name": "Name of the distributor/vendor",
+  "invoice_number": "Invoice number/reference as shown on the document, or null",
   "invoice_date": "YYYY-MM-DD format",
+  "payment_terms": "Payment terms like Net 30, COD, etc. or null",
   "total_amount": number (the invoice total),
   "items": [
     {
-      "product_name": "Full product name",
+      "product_name": "Full product name including brand and variant",
+      "sku": "SKU/item code as shown on invoice, or null",
+      "bottle_size": "Bottle size as shown (e.g. '750ml', '1L', '1.75L', '375ml'). MANDATORY - always extract this.",
       "brand": "Brand name or null",
-      "size_ml": number or null (bottle size in ml, e.g. 750),
+      "cases": number (number of cases ordered, or 0 if not shown),
+      "bottles_per_case": number (bottles per case, or 1 if sold individually),
       "quantity": number (total bottles/units ordered),
       "cost_per_bottle": number (price per single unit/bottle)
     }
@@ -76,6 +81,10 @@ Extract all data from the invoice and return valid JSON with this exact structur
 Important rules:
 - "quantity" is the total number of individual bottles/units, NOT cases
 - "cost_per_bottle" is the price per single bottle/unit
+- "bottle_size" is MANDATORY - extract it from the product description. Common sizes: 50ml, 200ml, 375ml, 750ml, 1L, 1.75L
+- "sku" is the item code, product number, or UPC shown on the invoice
+- "cases" is the number of cases ordered (0 if not applicable)
+- "bottles_per_case" is bottles per case (1 if sold individually)
 - If the invoice shows cases, multiply cases x bottles_per_case to get total quantity
 - If the price shown is per case, divide by bottles_per_case to get cost_per_bottle
 - If the invoice lists individual unit prices, use those directly
@@ -111,6 +120,8 @@ Important rules:
             return {
                 productId: null,
                 rawLine: item.product_name || "Unknown Item",
+                sku: item.sku || null,
+                bottleSize: item.bottle_size || null,
                 cases: item.cases || 0,
                 bottlesPerCase: item.bottles_per_case || 1,
                 totalBottles: qty,
@@ -124,12 +135,19 @@ Important rules:
             storeId,
             distributorId: distributor.id,
             invoiceDate: data.invoice_date || new Date().toISOString().split('T')[0],
+            invoiceNumber: data.invoice_number || null,
             totalAmount: String(data.total_amount || 0),
             fileData: fileBase64,
             fileMimeType: req.file.mimetype,
             fileName: req.file.originalname,
             processingStatus: "processed",
         }, invoiceItemsToAdd);
+
+        if (data.payment_terms && distributor) {
+            try {
+                await storage.updateDistributor(distributor.id, { paymentTerms: data.payment_terms });
+            } catch {}
+        }
 
         res.status(201).json(invoice);
     } catch (err: any) {
@@ -233,8 +251,21 @@ Important rules:
     try {
       const detail = await storage.getInvoiceDetail(Number(req.params.id));
       if (!detail) return res.status(404).json({ message: "Invoice not found" });
+      const wasPaid = detail.paymentStatus === "paid";
+      let warnings: string[] = [];
+      if (wasPaid) {
+        const safety = await storage.checkReversalSafety(Number(req.params.id), detail.storeId);
+        warnings = safety.warnings;
+      }
+      await storage.logAudit({
+        invoiceId: Number(req.params.id),
+        storeId: detail.storeId,
+        action: "invoice_deleted",
+        details: `Deleted invoice. Amount: $${detail.totalAmount}. Was ${wasPaid ? "paid" : "unpaid"}.${warnings.length > 0 ? " Warnings: " + warnings.join("; ") : ""}`,
+        userId: req.user?.claims?.sub,
+      });
       await storage.deleteInvoice(Number(req.params.id));
-      res.json({ success: true });
+      res.json({ success: true, warnings });
     } catch (err: any) {
       console.error("Delete invoice error:", err);
       res.status(500).json({ message: "Failed to delete invoice" });
@@ -243,9 +274,11 @@ Important rules:
 
   app.put("/api/invoices/:id/items/:itemId", isAuthenticated, async (req: any, res) => {
     try {
-      const { rawLine, cases, bottlesPerCase, totalBottles, costPerCase, costPerBottle } = req.body;
+      const { rawLine, cases, bottlesPerCase, totalBottles, costPerCase, costPerBottle, sku, bottleSize } = req.body;
       const updated = await storage.updateInvoiceItem(Number(req.params.itemId), {
         rawLine,
+        sku: sku !== undefined ? sku : undefined,
+        bottleSize: bottleSize !== undefined ? bottleSize : undefined,
         cases: cases != null ? Number(cases) : undefined,
         bottlesPerCase: bottlesPerCase != null ? Number(bottlesPerCase) : undefined,
         totalBottles: totalBottles != null ? Number(totalBottles) : undefined,
@@ -287,6 +320,13 @@ Important rules:
       if (!detail) return res.status(404).json({ message: "Invoice not found" });
       if (detail.paymentStatus === "paid") return res.status(400).json({ message: "Invoice is already paid" });
       const updated = await storage.markInvoicePaid(Number(req.params.id), paymentDate, paymentMethod);
+      await storage.logAudit({
+        invoiceId: Number(req.params.id),
+        storeId: detail.storeId,
+        action: "payment_recorded",
+        details: `Paid via ${paymentMethod} on ${paymentDate}. Amount: $${detail.totalAmount}`,
+        userId: req.user?.claims?.sub,
+      });
       res.json(updated);
     } catch (err: any) {
       console.error("Mark paid error:", err);
@@ -296,14 +336,46 @@ Important rules:
 
   app.post("/api/invoices/:id/unpay", isAuthenticated, async (req: any, res) => {
     try {
+      const detail = await storage.getInvoiceDetail(Number(req.params.id));
+      if (!detail) return res.status(404).json({ message: "Invoice not found" });
+      const safety = await storage.checkReversalSafety(Number(req.params.id), detail.storeId);
       const updated = await storage.updateInvoice(Number(req.params.id), {
         paymentStatus: "unpaid",
         paymentDate: null,
         paymentMethod: null,
       });
-      res.json(updated);
+      await storage.logAudit({
+        invoiceId: Number(req.params.id),
+        storeId: detail.storeId,
+        action: "payment_reverted",
+        details: safety.warnings.length > 0 
+          ? `Payment reverted with warnings: ${safety.warnings.join("; ")}` 
+          : "Payment reverted. Inventory removed.",
+        userId: req.user?.claims?.sub,
+      });
+      res.json({ ...updated, reversalWarnings: safety.warnings });
     } catch (err: any) {
       res.status(500).json({ message: "Failed to revert payment" });
+    }
+  });
+
+  app.get("/api/invoices/:id/reversal-check", isAuthenticated, async (req: any, res) => {
+    try {
+      const detail = await storage.getInvoiceDetail(Number(req.params.id));
+      if (!detail) return res.status(404).json({ message: "Invoice not found" });
+      const safety = await storage.checkReversalSafety(Number(req.params.id), detail.storeId);
+      res.json(safety);
+    } catch (err: any) {
+      res.status(500).json({ message: "Failed to check reversal safety" });
+    }
+  });
+
+  app.get("/api/invoices/:id/audit", isAuthenticated, async (req: any, res) => {
+    try {
+      const log = await storage.getAuditLog(Number(req.params.id));
+      res.json(log);
+    } catch (err: any) {
+      res.status(500).json({ message: "Failed to fetch audit log" });
     }
   });
 
@@ -324,6 +396,8 @@ Important rules:
       }, items.map((item: any) => ({
         productId: item.productId ? Number(item.productId) : null,
         rawLine: item.rawLine || null,
+        sku: item.sku || null,
+        bottleSize: item.bottleSize || null,
         cases: Number(item.cases),
         bottlesPerCase: Number(item.bottlesPerCase),
         totalBottles: Number(item.totalBottles),

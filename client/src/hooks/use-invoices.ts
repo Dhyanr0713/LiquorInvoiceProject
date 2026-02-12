@@ -61,11 +61,7 @@ export function useDeleteInvoice() {
       const res = await apiRequest("DELETE", `/api/invoices/${id}`);
       return res.json();
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/invoices") });
-      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/dashboard") });
-      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/inventory") });
-    },
+    onSuccess: () => invalidateAll(queryClient),
   });
 }
 
@@ -76,11 +72,7 @@ export function useUpdateInvoiceItem() {
       const res = await apiRequest("PUT", `/api/invoices/${invoiceId}/items/${itemId}`, data);
       return res.json();
     },
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/invoices") });
-      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/inventory") });
-      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/dashboard") });
-    },
+    onSuccess: () => invalidateAll(queryClient),
   });
 }
 
@@ -97,6 +89,15 @@ export function useUpdateInvoice() {
   });
 }
 
+function invalidateAll(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/invoices") });
+  queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/dashboard") });
+  queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/distributors") });
+  queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/finance") });
+  queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/inventory") });
+  queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/sales") });
+}
+
 export function useMarkInvoicePaid() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -104,12 +105,7 @@ export function useMarkInvoicePaid() {
       const res = await apiRequest("POST", `/api/invoices/${id}/pay`, { paymentDate, paymentMethod });
       return res.json();
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/invoices") });
-      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/dashboard") });
-      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/distributors") });
-      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/finance") });
-    },
+    onSuccess: () => invalidateAll(queryClient),
   });
 }
 
@@ -120,12 +116,31 @@ export function useMarkInvoiceUnpaid() {
       const res = await apiRequest("POST", `/api/invoices/${id}/unpay`);
       return res.json();
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/invoices") });
-      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/dashboard") });
-      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/distributors") });
-      queryClient.invalidateQueries({ predicate: (query) => (query.queryKey[0] as string)?.startsWith("/api/finance") });
+    onSuccess: () => invalidateAll(queryClient),
+  });
+}
+
+export function useReversalCheck(id: number) {
+  return useQuery({
+    queryKey: ["/api/invoices", id, "reversal-check"],
+    queryFn: async () => {
+      const res = await fetch(`/api/invoices/${id}/reversal-check`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to check reversal safety");
+      return res.json() as Promise<{ safe: boolean; warnings: string[] }>;
     },
+    enabled: false,
+  });
+}
+
+export function useAuditLog(invoiceId: number) {
+  return useQuery({
+    queryKey: ["/api/invoices", invoiceId, "audit"],
+    queryFn: async () => {
+      const res = await fetch(`/api/invoices/${invoiceId}/audit`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to fetch audit log");
+      return res.json();
+    },
+    enabled: !!invoiceId,
   });
 }
 

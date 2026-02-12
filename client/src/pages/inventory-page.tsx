@@ -30,6 +30,7 @@ export default function InventoryPage() {
   const [distributorId, setDistributorId] = useState("");
   const [datePurchased, setDatePurchased] = useState(new Date().toISOString().split("T")[0]);
   const [manualNotes, setManualNotes] = useState("");
+  const [bottleSize, setBottleSize] = useState("");
   const [isNewProduct, setIsNewProduct] = useState(false);
 
   const { data: inventory, isLoading } = useQuery<CurrentInventoryItem[]>({
@@ -90,6 +91,7 @@ export default function InventoryPage() {
           totalBottles,
           costPerCase: String(costPerCase),
           costPerBottle: String(costPerBottle.toFixed(2)),
+          bottleSize: bottleSize || null,
           rawLine: `Manual entry: ${newProductName || products?.find(p => p.id === productIdFinal)?.canonicalName || "Product"}`
         }]
       });
@@ -119,6 +121,7 @@ export default function InventoryPage() {
     setDistributorId("");
     setDatePurchased(new Date().toISOString().split("T")[0]);
     setManualNotes("");
+    setBottleSize("");
     setIsNewProduct(false);
   };
 
@@ -244,10 +247,14 @@ export default function InventoryPage() {
                   <Input type="number" step="0.01" placeholder="0.00" value={costPerCase} onChange={(e) => setCostPerCase(e.target.value)} data-testid="input-cost-per-case" />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="text-sm font-medium text-foreground">Cost per Bottle ($)</label>
                   <Input type="number" value={costPerBottle.toFixed(2)} disabled data-testid="input-cost-per-bottle" />
+                </div>
+                <div>
+                  <label className="text-sm font-medium text-foreground">Bottle Size</label>
+                  <Input placeholder="750ml" value={bottleSize} onChange={(e) => setBottleSize(e.target.value)} data-testid="input-bottle-size" />
                 </div>
                 <div>
                   <label className="text-sm font-medium text-foreground">Date Purchased</label>

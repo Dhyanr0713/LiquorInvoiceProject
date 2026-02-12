@@ -134,6 +134,8 @@ export const invoiceItems = pgTable("invoice_items", {
   invoiceId: integer("invoice_id").notNull().references(() => invoices.id),
   productId: integer("product_id").references(() => products.id),
   rawLine: text("raw_line"),
+  sku: text("sku"),
+  bottleSize: text("bottle_size"),
   cases: integer("cases").notNull(),
   bottlesPerCase: integer("bottles_per_case").notNull(),
   totalBottles: integer("total_bottles").notNull(),
@@ -242,6 +244,17 @@ export const inventoryShrinkageRelations = relations(inventoryShrinkage, ({ one 
   }),
 }));
 
+// === INVOICE AUDIT LOG ===
+export const invoiceAudit = pgTable("invoice_audit", {
+  id: serial("id").primaryKey(),
+  invoiceId: integer("invoice_id").notNull(),
+  storeId: integer("store_id").notNull(),
+  action: text("action").notNull(),
+  details: text("details"),
+  userId: varchar("user_id"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
 // === SCHEMAS ===
 export const insertStoreSchema = createInsertSchema(stores).omit({ id: true, createdAt: true });
 export const insertDistributorSchema = createInsertSchema(distributors).omit({ id: true });
@@ -273,6 +286,7 @@ export type FloorPlan = typeof floorPlans.$inferSelect;
 export type InsertFloorPlan = typeof floorPlans.$inferInsert;
 export type InventoryShrinkage = typeof inventoryShrinkage.$inferSelect;
 export type InsertInventoryShrinkage = typeof inventoryShrinkage.$inferInsert;
+export type InvoiceAuditEntry = typeof invoiceAudit.$inferSelect;
 
 // Special Types
 export type DeadStockReport = {

@@ -1,9 +1,9 @@
 import { db } from "./db";
 import { 
   stores, distributors, products, productAliases, invoices, invoiceItems, salesHistory, inventorySnapshots,
-  floorPlans, inventoryShrinkage, sales,
+  floorPlans, inventoryShrinkage, sales, invoiceAudit,
   type Store, type Product, type Invoice, type InvoiceItem, type Distributor, type InventorySnapshot, type SalesHistory, type ProductAlias,
-  type FloorPlan, type InventoryShrinkage as Shrinkage, type Sale,
+  type FloorPlan, type InventoryShrinkage as Shrinkage, type Sale, type InvoiceAuditEntry,
   type DeadStockReport, type ReorderAlert, type PricingIntelligence, type CurrentInventoryItem,
   type DistributorSpend, type StopOrderFlag, type PriceComparison, type SalesSummary, type TopProduct,
   type InsertStore, type InsertProduct, type InsertInvoice, type InsertInvoiceItem, type InsertDistributor, type InsertSalesHistory
@@ -53,6 +53,13 @@ export interface IStorage {
   getSalesTopProducts(storeId: number, sortBy: string, limit: number): Promise<TopProduct[]>;
   getSalesMarginProducts(storeId: number, type: "low" | "high"): Promise<TopProduct[]>;
   getSalesTimeSeries(storeId: number, groupBy: string, filters?: any): Promise<any[]>;
+
+  // Audit
+  logAudit(entry: { invoiceId: number; storeId: number; action: string; details?: string; userId?: string }): Promise<void>;
+  getAuditLog(invoiceId: number): Promise<InvoiceAuditEntry[]>;
+
+  // Payment chain
+  checkReversalSafety(invoiceId: number, storeId: number): Promise<{ safe: boolean; warnings: string[] }>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -164,7 +171,7 @@ export class DatabaseStorage implements IStorage {
   async getCurrentInventory(storeId: number): Promise<CurrentInventoryItem[]> {
     const rec = await db.select({ productId: invoiceItems.productId, total: sum(invoiceItems.totalBottles).mapWith(Number), lastDate: sql<string>`MAX(${invoices.invoiceDate})`, lastDist: sql<string>`MAX(${distributors.name})`, avgCost: sql<number>`AVG(${invoiceItems.costPerBottle})` })
       .from(invoiceItems).innerJoin(invoices, eq(invoiceItems.invoiceId, invoices.id)).innerJoin(distributors, eq(invoices.distributorId, distributors.id))
-      .where(and(eq(invoices.storeId, storeId), sql`${invoiceItems.productId} IS NOT NULL`)).groupBy(invoiceItems.productId);
+      .where(and(eq(invoices.storeId, storeId), sql`${invoiceItems.productId} IS NOT NULL`, sql`${invoices.paymentStatus} = 'paid'`)).groupBy(invoiceItems.productId);
     
     const sold = await db.select({ productId: salesHistory.productId, total: sum(salesHistory.bottlesSold).mapWith(Number), lastDate: sql<string>`MAX(${salesHistory.date})` })
       .from(salesHistory).where(eq(salesHistory.storeId, storeId)).groupBy(salesHistory.productId);
@@ -203,8 +210,6 @@ export class DatabaseStorage implements IStorage {
     const inv = await this.getCurrentInventory(storeId);
     const stopOrders = await this.getStopOrderFlags(storeId);
     
-    const thirtyDaysAgo = new Date();
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
     const manualEntries = await this.getManualInventoryEntries(storeId, 30);
     const shrinkageSummary = await this.getShrinkageSummary(storeId, 30);
     
@@ -222,10 +227,29 @@ export class DatabaseStorage implements IStorage {
 
     const accountsPayable = await this.getAccountsPayable(storeId);
 
+    const now = new Date();
+    const firstOfMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+    
+    const [paidThisMonth] = await db.select({
+      total: sql<number>`COALESCE(SUM(${invoices.totalAmount}::numeric), 0)`,
+      count: sql<number>`COUNT(*)`,
+    }).from(invoices).where(and(
+      eq(invoices.storeId, storeId),
+      sql`${invoices.paymentStatus} = 'paid'`,
+      gte(invoices.paymentDate, firstOfMonth)
+    ));
+
+    const [invoicesThisMonth] = await db.select({
+      count: sql<number>`COUNT(*)`,
+    }).from(invoices).where(and(
+      eq(invoices.storeId, storeId),
+      gte(invoices.invoiceDate, firstOfMonth)
+    ));
+
     return { 
       deadStockValue: inv.reduce((a, b) => a + b.inventoryValue, 0), 
       reorderCount: 0, 
-      recentInvoices: 0, 
+      recentInvoices: Number(invoicesThisMonth.count), 
       totalMargin: 0,
       stopOrderCount: stopOrders.length,
       bottomEfficiency: stopOrders.slice(0, 3),
@@ -234,6 +258,9 @@ export class DatabaseStorage implements IStorage {
       highestShrinkageProduct: highestShrinkage[0]?.productName || "None",
       accountsPayableTotal: accountsPayable.total,
       unpaidInvoiceCount: accountsPayable.count,
+      paidThisMonthTotal: Math.round(Number(paidThisMonth.total) * 100) / 100,
+      paidThisMonthCount: Number(paidThisMonth.count),
+      invoicesThisMonth: Number(invoicesThisMonth.count),
     };
   }
 
@@ -546,6 +573,31 @@ export class DatabaseStorage implements IStorage {
       profit: Math.round(Number(r.profit) * 100) / 100,
       units: Number(r.units),
     }));
+  }
+
+  async logAudit(entry: { invoiceId: number; storeId: number; action: string; details?: string; userId?: string }): Promise<void> {
+    await db.insert(invoiceAudit).values(entry);
+  }
+
+  async getAuditLog(invoiceId: number): Promise<InvoiceAuditEntry[]> {
+    return db.select().from(invoiceAudit).where(eq(invoiceAudit.invoiceId, invoiceId)).orderBy(desc(invoiceAudit.createdAt));
+  }
+
+  async checkReversalSafety(invoiceId: number, storeId: number): Promise<{ safe: boolean; warnings: string[] }> {
+    const items = await db.select().from(invoiceItems).where(eq(invoiceItems.invoiceId, invoiceId));
+    const warnings: string[] = [];
+    for (const item of items) {
+      if (!item.productId) continue;
+      const inventory = await this.getCurrentInventory(storeId);
+      const prodInv = inventory.find(i => i.productId === item.productId);
+      const currentOnHand = prodInv?.bottlesOnHand || 0;
+      if (currentOnHand < item.totalBottles) {
+        const prod = await db.select().from(products).where(eq(products.id, item.productId!));
+        const prodName = prod[0]?.canonicalName || item.rawLine || "Unknown";
+        warnings.push(`${prodName}: only ${currentOnHand} on hand but ${item.totalBottles} would be removed. Some inventory from this invoice may have been sold.`);
+      }
+    }
+    return { safe: warnings.length === 0, warnings };
   }
 }
 export const storage = new DatabaseStorage();

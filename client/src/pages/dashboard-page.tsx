@@ -1,7 +1,7 @@
 import { useDashboardStats, useReorderAlerts } from "@/hooks/use-dashboard";
 import { useStoreContext } from "@/hooks/use-store-context";
 import { Link } from "wouter";
-import { ArrowUpRight, AlertTriangle, PackageCheck, Receipt, Loader2, ArrowRight, TrendingUp, ShieldCheck, DollarSign, Trash2, ClipboardEdit, ShoppingCart } from "lucide-react";
+import { ArrowUpRight, AlertTriangle, PackageCheck, Receipt, Loader2, ArrowRight, TrendingUp, ShieldCheck, DollarSign, Trash2, ClipboardEdit, ShoppingCart, CreditCard, FileText } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -60,13 +60,33 @@ export default function DashboardPage() {
       link: "/inventory"
     },
     {
-      title: "Recent Invoices",
-      value: stats?.recentInvoices || 0,
-      description: "Processed in last 30 days",
-      icon: Receipt,
+      title: "Unpaid Invoices",
+      value: stats?.unpaidInvoiceCount || 0,
+      description: `$${(stats?.accountsPayableTotal || 0).toLocaleString()} outstanding`,
+      icon: FileText,
+      color: "text-amber-600",
+      bg: "bg-amber-50",
+      borderColor: "#d97706",
+      link: "/invoices"
+    },
+    {
+      title: "Paid This Month",
+      value: `$${(stats?.paidThisMonthTotal || 0).toLocaleString()}`,
+      description: `${stats?.paidThisMonthCount || 0} invoices paid`,
+      icon: CreditCard,
       color: "text-emerald-600",
       bg: "bg-emerald-50",
       borderColor: "#059669",
+      link: "/invoices"
+    },
+    {
+      title: "Invoices This Month",
+      value: stats?.invoicesThisMonth || 0,
+      description: "Total invoices received",
+      icon: Receipt,
+      color: "text-blue-600",
+      bg: "bg-blue-50",
+      borderColor: "#2563eb",
       link: "/invoices"
     },
     {

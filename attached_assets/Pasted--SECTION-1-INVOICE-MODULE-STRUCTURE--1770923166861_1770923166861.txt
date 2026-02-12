@@ -1,0 +1,280 @@
+====================================================
+SECTION 1: INVOICE MODULE STRUCTURE
+====================================================
+
+Maintain Invoice statuses:
+- Unpaid
+- Paid
+
+Invoices must store:
+- Vendor Name (linked to Vendor database)
+- Invoice Number
+- Invoice Date
+- Due Date (if available)
+- Payment Terms
+- Payment Status
+- Payment Date (if Paid)
+- Payment Method (Cash, ACH, Wire, Card, Other)
+- Extracted Line Items
+- Original PDF/Image file
+
+Invoices must be sortable, searchable, and filterable.
+
+====================================================
+SECTION 2: DASHBOARD (INVOICE FRONTEND UPDATE)
+====================================================
+
+In the Invoice section dashboard, display:
+
+- "Unpaid Invoices: X"
+    (X = total invoices where status = Unpaid)
+- Total Outstanding Amount
+- Total Paid This Month
+- Total Invoices This Month
+
+These must auto-update when:
+- Invoice is created
+- Invoice is edited
+- Invoice is deleted
+- Invoice is marked Paid
+- Invoice is reverted to Unpaid
+
+====================================================
+SECTION 3: INVOICE DETAIL PAGE
+====================================================
+
+Split-screen layout:
+
+LEFT SIDE:
+AI Extracted Data Table:
+
+Header Fields:
+- Vendor Name
+- Invoice Number
+- Invoice Date
+- Payment Terms
+
+Line Items:
+- Product Name
+- SKU (if available)
+- Case Quantity
+- Bottles per Case
+- Total Bottles
+- Bottle Size (REQUIRED: 750ml, 1L, 375ml, etc.)
+- Cost per Unit
+- Total Line Cost
+
+If any field is missing:
+- Display "N/A"
+- Never leave blank
+- Allow manual edit
+
+RIGHT SIDE:
+- Embedded PDF viewer (scroll + zoom)
+OR
+- High-resolution image preview
+- Download original file button
+
+====================================================
+SECTION 4: AI EXTRACTION REQUIREMENTS
+====================================================
+
+AI must detect and extract:
+
+- Vendor name
+- Invoice number
+- Invoice date
+- Payment terms
+- Product names
+- SKU
+- Case quantity
+- Bottles per case
+- Bottle size (MANDATORY detection)
+- Cost per unit
+- Total cost
+
+Bottle size must be stored in Inventory database and used in:
+- Sales filtering
+- Efficiency metrics
+- AI recommendations
+
+====================================================
+SECTION 5: PAYMENT MADE BUTTON
+====================================================
+
+Add a "Payment Made" button in Invoice Detail view.
+
+When confirmed:
+
+Trigger FULL SYSTEM UPDATE:
+
+A) INVENTORY UPDATE
+- Add line item quantities to inventory.
+- Create product if it does not exist.
+- Update:
+    - Stock quantity
+    - Weighted average cost
+    - Cost basis
+    - Last restocked date
+    - Vendor purchase history
+    - Bottle size
+
+B) DEAD STOCK + ELIMINATION UPDATE
+- Recalculate dead stock.
+- Remove from elimination if restocked.
+
+C) MARGIN RECALCULATION
+- Recalculate product margins.
+- Recalculate store-level margins.
+- Update low/high margin flags.
+
+D) EFFICIENCY METRICS
+- Sell-through rate
+- Inventory turnover
+- Days on hand
+- Overstock alerts
+- Slow-moving alerts
+
+E) FINANCIAL IMPACT
+- Reduce Accounts Payable
+- Update Vendor outstanding balance
+- Update cash flow reporting
+
+F) AI ASSISTANT UPDATE
+Feed all updated data into AI memory so it can analyze:
+- Vendor pricing trends
+- Margin impact
+- Bottle size performance
+- Overstock risks
+- Efficiency
+- Cash flow
+
+====================================================
+SECTION 6: PAYMENT STATUS REVERSAL (CRITICAL)
+====================================================
+
+If status changes from Paid → Unpaid:
+
+Immediately:
+
+- Remove inventory quantities added from that invoice.
+- Recalculate:
+    - Weighted average cost
+    - Cost basis
+    - Margins
+    - Dead stock
+    - Efficiency metrics
+    - Sell-through rate
+- Increase Accounts Payable
+- Update Vendor outstanding balance
+- Update dashboard counters
+- Update AI memory
+
+If inventory from that invoice has already been sold:
+- Show warning:
+    "Cannot fully reverse invoice — inventory already sold."
+- Allow admin override with audit log.
+
+====================================================
+SECTION 7: SALES ↔ INVENTORY CONNECTION
+====================================================
+
+Sales module must enforce:
+
+- Only products in Inventory can be sold.
+- Block sale if stock = 0.
+- Block sale if quantity > stock.
+- Sales must auto-deduct stock.
+- Sales must pull cost directly from inventory.
+- Margin must auto-calculate:
+    (Sale Price − Cost Price)
+    Margin % = (Gross Profit ÷ Sale Price) × 100
+
+Sales must update:
+- Last sold date
+- Rolling 30/60/90 day sales
+- Dead stock logic
+- Efficiency metrics
+
+====================================================
+SECTION 8: VENDOR DATABASE INTEGRATION
+====================================================
+
+Vendor panel must display:
+- Vendor Name
+- Contact Person
+- Phone
+- Email
+- Address
+- Payment Terms
+- Outstanding Balance
+- Purchase history
+
+Auto-create vendor if not found.
+Display "N/A" if information missing.
+
+====================================================
+SECTION 9: DELETE BUTTON (WITH REVERSAL)
+====================================================
+
+Add Delete button per invoice.
+
+On confirm:
+- Remove invoice record
+- Reverse inventory adjustments
+- Recalculate all connected metrics
+- Update dashboard
+- Update AI memory
+- Maintain relational integrity
+
+====================================================
+SECTION 10: FLOW CHAIN ARCHITECTURE
+====================================================
+
+Invoice Paid
+    → Inventory Updated
+        → Cost Updated
+            → Margins Updated
+                → Sales Margins Updated
+                    → Dead Stock Updated
+                        → Efficiency Updated
+                            → Dashboard Updated
+                                → AI Updated
+
+Invoice Reverted or Deleted
+    → Inventory Removed
+        → Costs Recalculated
+            → Margins Recalculated
+                → Dashboard Updated
+                    → AI Updated
+
+All updates must be automatic and transactional.
+
+====================================================
+SECTION 11: ADDITIONAL OPTIMIZATIONS
+====================================================
+
+Implement:
+- Duplicate invoice detection
+- Inventory aging report
+- Low stock alerts
+- High capital tied-up alerts
+- Vendor performance scoring
+- Audit log for:
+    - Payment changes
+    - Reversals
+    - Deletions
+    - Manual edits
+
+Ensure scalability for large SKU counts.
+
+====================================================
+SECTION 12: UI REQUIREMENTS
+====================================================
+
+- Clean professional UI
+- Real-time updating counters
+- Paid vs Unpaid badges
+- Search and filtering
+- Smooth recalculations
+- Fully unified system
